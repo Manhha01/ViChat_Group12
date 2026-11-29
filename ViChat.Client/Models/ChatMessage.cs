@@ -26,6 +26,7 @@ public partial class ChatMessage : ObservableObject
 
     public string Initials => AvatarHelper.Initials(From);
     public string AvatarColor => AvatarHelper.ColorFor(From);
+    public AvatarEntry Avatar => AvatarStore.For(From);   // ảnh đại diện thật (nếu người gửi đã đặt)
 
     // ===== Phần mới (file / ảnh) =====
     public string Kind { get; init; } = "text";   // "text" | FileKinds.File ("file") | FileKinds.Image ("image")
@@ -41,6 +42,9 @@ public partial class ChatMessage : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasStatus))]
     private string status = "";                           // "Đang gửi...", "Đã gửi", "Lỗi: ..."
     public bool HasStatus => Status.Length > 0;
+
+    // true khi file đã được kiểm tra mã SHA-256 khớp -> hiện huy hiệu "SHA-256 ✓"
+    [ObservableProperty] private bool isVerified;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(OpenCommand))]

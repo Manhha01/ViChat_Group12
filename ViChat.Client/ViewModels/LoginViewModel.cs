@@ -30,7 +30,7 @@ public partial class LoginViewModel : ObservableObject
 
     public string FormTitle => IsRegisterMode ? "Đăng ký" : "Đăng nhập";
     public string FormSubtitle => IsRegisterMode
-        ? "Tạo tài khoản ViChat trên server của nhóm."
+        ? "Tạo tài khoản TLUChat trên server của nhóm."
         : "Nhập địa chỉ server và tài khoản của bạn.";
     public string SwitchModeQuestion => IsRegisterMode ? "Đã có tài khoản?" : "Chưa có tài khoản?";
     public string SwitchModeText => IsRegisterMode ? "Đăng nhập" : "Đăng ký";

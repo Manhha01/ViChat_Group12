@@ -21,6 +21,7 @@ public partial class RoomItem : ObservableObject
 
     public string Initials => AvatarHelper.Initials(Name);
     public string AvatarColor => AvatarHelper.ColorFor(Name);
+    public AvatarEntry Avatar => AvatarStore.For(Name);   // ảnh đại diện (chat riêng)
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Subtitle), nameof(HeaderSubtitle))]

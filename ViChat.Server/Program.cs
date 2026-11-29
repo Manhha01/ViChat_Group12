@@ -141,6 +141,10 @@ async Task ProcessPacketAsync(ClientSession s, Packet p)
         case "ONLINE_LIST": await PrivateChat.HandleOnlineListAsync(s); break;
         case "TYPING": await PrivateChat.HandleTypingAsync(s, p); break;
         case "SEEN": await PrivateChat.HandleSeenAsync(s, p); break;
+
+        // --- Ảnh đại diện ---
+        case PacketTypes.SetAvatar: await HandleSetAvatar(s, p); break;
+        case PacketTypes.GetAvatars: await HandleGetAvatars(s); break;
       
         // --- Truyền file: chat riêng -> PrivateFileRelay, phòng -> FileRelay (Thùy) ---
         case PacketTypes.FileStart:
@@ -383,6 +387,40 @@ async Task HandleGetPrivateHistory(ClientSession s, Packet p)
             ["messages"] = JsonSerializer.Serialize(history, historyJson)
         }
     });
+}
+
+// ===================== ẢNH ĐẠI DIỆN =====================
+// SET_AVATAR { image } -> lưu file Avatars\<username>.img, rồi gửi AVATAR cho mọi người đang online
+async Task HandleSetAvatar(ClientSession s, Packet p)
+{
+    var (ok, message) = AvatarService.Save(s.Username, p.Data.GetValueOrDefault("image", ""));
+    if (!ok)
+    {
+        await SendError(s, "BAD_AVATAR", message);
+        return;
+    }
+
+    var packet = new Packet
+    {
+        Type = PacketTypes.Avatar,
+        Data = new() { ["username"] = s.Username, ["image"] = p.Data["image"] }
+    };
+    foreach (var c in clients.Values.Where(c => c.IsLoggedIn))
+    {
+        try { await c.SendAsync(packet); } catch { /* client vừa thoát: bỏ qua */ }
+    }
+    Console.WriteLine($"  {s.Username} đã đổi ảnh đại diện.");
+}
+
+// GET_AVATARS -> gửi lần lượt AVATAR của từng người đã có ảnh
+async Task HandleGetAvatars(ClientSession s)
+{
+    foreach (var (username, base64) in AvatarService.GetAll())
+        await s.SendAsync(new Packet
+        {
+            Type = PacketTypes.Avatar,
+            Data = new() { ["username"] = username, ["image"] = base64 }
+        });
 }
 
 // Ai nhận file: cả phòng (trừ người gửi) hoặc đúng một người đang online

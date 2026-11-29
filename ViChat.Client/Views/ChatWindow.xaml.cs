@@ -35,7 +35,7 @@ public partial class ChatWindow : Window
 
     private void OnDisconnected(string reason)
     {
-        System.Windows.MessageBox.Show(reason, "ViChat", MessageBoxButton.OK, MessageBoxImage.Warning);
+        System.Windows.MessageBox.Show(reason, "TLUChat", MessageBoxButton.OK, MessageBoxImage.Warning);
         BackToLogin();
     }
 

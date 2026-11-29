@@ -50,6 +50,7 @@ public partial class ChatViewModel : ObservableObject
     public string UserName => App.Network.UserName;
     public string UserInitials => AvatarHelper.Initials(UserName);
     public string UserColor => AvatarHelper.ColorFor(UserName);
+    public AvatarEntry UserAvatar => AvatarStore.For(UserName);
 
     [ObservableProperty] private RoomItem? selectedRoom;
     [ObservableProperty] private ObservableCollection<ChatMessage> currentMessages = new();
@@ -131,6 +132,7 @@ public partial class ChatViewModel : ObservableObject
         _ = SafeSendAsync("ROOM_LIST");
         _ = SafeSendAsync("ONLINE_LIST");
         RequestRoomHistory("General");
+        _ = SafeSendAsync(PacketTypes.GetAvatars);   // xin ảnh đại diện của mọi người
     }
 
     // Gọi khi đóng cửa sổ: hủy đăng ký sự kiện, dừng timer, xóa file nhận dở
@@ -232,6 +234,17 @@ public partial class ChatViewModel : ObservableObject
                 break;
             case PacketTypes.FileResult:
                 OnFileResult(p);
+                break;
+
+            // ----- Ảnh đại diện -----
+            case PacketTypes.Avatar:
+                string owner = p.Data.GetValueOrDefault("username", "");
+                try
+                {
+                    if (owner.Length > 0)
+                        AvatarStore.Set(owner, Convert.FromBase64String(p.Data.GetValueOrDefault("image", "")));
+                }
+                catch (FormatException) { /* ảnh hỏng: giữ avatar chữ cái */ }
                 break;
 
             case "ERROR":
@@ -375,6 +388,7 @@ public partial class ChatViewModel : ObservableObject
         {
             msg.Progress = 100;
             msg.Status = "";
+            msg.IsVerified = true;          // FileReceiver đã so SHA-256 khớp
             msg.SavedPath = r.SavedPath;   // là ảnh thì tự hiện ảnh; bấm vào để mở
         }
         else
@@ -400,6 +414,7 @@ public partial class ChatViewModel : ObservableObject
         {
             msg.Progress = ok ? 100 : msg.Progress;
             msg.Status = ok ? "Đã gửi" : "Lỗi: " + message;
+            msg.IsVerified = ok;            // server đã so SHA-256 khớp mới trả ok
         }
         else if (!ok)
         {
@@ -486,6 +501,39 @@ public partial class ChatViewModel : ObservableObject
         }
     }
 
+    // ================== CÀI ĐẶT, ẢNH ĐẠI DIỆN ==================
+    [ObservableProperty] private bool isSettingsOpen;
+
+    [RelayCommand]
+    private void OpenSettings() => IsSettingsOpen = true;
+
+    [RelayCommand]
+    private async Task ChangeAvatarAsync()
+    {
+        IsSettingsOpen = false;
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Chọn ảnh đại diện",
+            Filter = "Ảnh|*.png;*.jpg;*.jpeg;*.bmp;*.gif"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        byte[] bytes;
+        try
+        {
+            bytes = AvatarStore.MakeAvatarPng(dlg.FileName);   // cắt vuông, thu nhỏ 128x128
+        }
+        catch
+        {
+            ShowNotice("Không đọc được ảnh này, hãy chọn ảnh khác.");
+            return;
+        }
+
+        AvatarStore.Set(UserName, bytes);   // hiện ngay trên máy mình
+        await SafeSendAsync(PacketTypes.SetAvatar,
+            new Dictionary<string, string> { ["image"] = Convert.ToBase64String(bytes) });
+    }
+
     // ================== EMOJI ==================
     public string[] Emojis { get; } =
     {
@@ -508,7 +556,7 @@ public partial class ChatViewModel : ObservableObject
     [RelayCommand]
     private void InsertEmoji(string emoji) => MessageText += emoji;
 
-    // ================== ĐANG NHẬP (CHAT RIÊNG) ==================
+    // ================== ĐANG NHẬP (CHAT RIÊNG) == ================
     // Thư viện tự gọi khi MessageText đổi
     partial void OnMessageTextChanged(string value)
     {

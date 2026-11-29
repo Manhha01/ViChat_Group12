@@ -1,21 +1,34 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- ===== MÀU (theo bản thiết kế ViChat) ===== -->
-    <Color x:Key="PrimaryColor">#6D28D9</Color>
-    <Color x:Key="PrimaryDarkColor">#4C1D95</Color>
-    <Color x:Key="PrimaryLightColor">#EDE9FE</Color>
-    <Color x:Key="BackgroundColor">#F8F8FB</Color>
-    <Color x:Key="InputColor">#F1F1F6</Color>
-    <Color x:Key="TextColor">#1F1D2B</Color>
-    <Color x:Key="SubTextColor">#5B5872</Color>
-    <Color x:Key="BorderColor">#E7E5F0</Color>
+    <!-- ===== MÀU (nhận diện Trường Đại học Thủy Lợi) ===== -->
+    <Color x:Key="PrimaryColor">#004B8D</Color>        <!-- xanh dương đậm TLU -->
+    <Color x:Key="PrimaryDarkColor">#003566</Color>
+    <Color x:Key="PrimaryLightColor">#E6EEF7</Color>
+    <Color x:Key="AccentColor">#A6192E</Color>         <!-- đỏ đô TLU -->
+    <Color x:Key="AccentDarkColor">#85121F</Color>
+    <Color x:Key="BackgroundColor">#F4F6F9</Color>     <!-- xám nhạt -->
+    <Color x:Key="InputColor">#F1F3F7</Color>
+    <Color x:Key="TextColor">#1B2433</Color>
+    <Color x:Key="SubTextColor">#5A6475</Color>
+    <Color x:Key="BorderColor">#E1E6EE</Color>
     <Color x:Key="ErrorColor">#DC2626</Color>
     <Color x:Key="SuccessColor">#22C55E</Color>
 
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource PrimaryColor}"/>
     <SolidColorBrush x:Key="PrimaryDarkBrush" Color="{StaticResource PrimaryDarkColor}"/>
     <SolidColorBrush x:Key="PrimaryLightBrush" Color="{StaticResource PrimaryLightColor}"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
+    <SolidColorBrush x:Key="AccentDarkBrush" Color="{StaticResource AccentDarkColor}"/>
+
+    <!-- Nền màn đăng nhập: khoảng 40% xanh TLU (góc trên trái) và 60% đỏ đô TLU -->
+    <LinearGradientBrush x:Key="TluGradientBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#004B8D" Offset="0"/>
+        <GradientStop Color="#0E4A8C" Offset="0.30"/>
+        <GradientStop Color="#5E2860" Offset="0.45"/>
+        <GradientStop Color="#A6192E" Offset="0.60"/>
+        <GradientStop Color="#8C1325" Offset="1"/>
+    </LinearGradientBrush>
     <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}"/>
     <SolidColorBrush x:Key="InputBrush" Color="{StaticResource InputColor}"/>
     <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}"/>
@@ -46,7 +59,7 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
 
-    <!-- ===== NÚT CHÍNH: tím, bo tròn ===== -->
+    <!-- ===== NÚT CHÍNH: xanh TLU, bo góc ===== -->
     <Style x:Key="PrimaryButton" TargetType="Button">
         <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
         <Setter Property="Foreground" Value="White"/>
@@ -57,7 +70,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="24">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -93,7 +106,34 @@
         </Setter>
     </Style>
 
-    <!-- ===== Ô NHẬP: nền xám nhạt, bo tròn, viền tím khi đang gõ ===== -->
+    <!-- ===== NÚT NHẤN MẠNH: đỏ đô TLU (Đăng nhập / Đăng ký) ===== -->
+    <Style x:Key="AccentButton" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Height" Value="48"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="12">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentDarkBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===== Ô NHẬP: nền xám nhạt, bo góc, viền xanh khi đang gõ ===== -->
     <Style x:Key="RoundTextBox" TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource InputBrush}"/>
         <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
@@ -108,7 +148,7 @@
                 <ControlTemplate TargetType="TextBox">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="23">
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
                                       VerticalAlignment="Center"/>
                     </Border>
@@ -136,7 +176,7 @@
                 <ControlTemplate TargetType="PasswordBox">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="23">
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
                                       VerticalAlignment="Center"/>
                     </Border>

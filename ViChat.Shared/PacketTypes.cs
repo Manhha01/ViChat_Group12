@@ -40,6 +40,11 @@ public static class PacketTypes
     public const string FileEnd = "FILE_END";
     public const string FileResult = "FILE_RESULT";
 
+    // ---- Ảnh đại diện ----
+    public const string SetAvatar = "SET_AVATAR";     // client -> server: { image = base64 PNG/JPEG }
+    public const string GetAvatars = "GET_AVATARS";   // client -> server: xin ảnh đại diện của mọi người
+    public const string Avatar = "AVATAR";            // server -> client: { username, image = base64 }
+
     // ---- Hệ thống ----
     public const string Error = "ERROR";
     public const string Ping = "PING";
@@ -81,6 +86,9 @@ public static class ProtocolLimits
 
     /// <summary>Kích thước file tối đa cho phép gửi.</summary>
     public const long MaxFileBytes = 50L * 1024 * 1024; // 50 MB
+
+    /// <summary>Kích thước tối đa của một ảnh đại diện (byte, trước khi Base64).</summary>
+    public const int MaxAvatarBytes = 200 * 1024; // 200 KB
 }
 
 /// <summary>Giá trị cho Data["kind"] và Data["targetType"] của FILE_START.</summary>

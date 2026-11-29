@@ -9,6 +9,11 @@
     <ProjectReference Include="..\ViChat.Shared\ViChat.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Logo Trường Đại học Thủy Lợi dùng trong giao diện TLUChat -->
+    <Resource Include="Assets\tlu-logo.png" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
