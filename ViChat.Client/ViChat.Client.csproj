@@ -1,7 +1,19 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Emoji.Wpf" Version="0.3.4" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ViChat.Shared\ViChat.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Logo Trường Đại học Thủy Lợi dùng trong giao diện TLUChat -->
+    <Resource Include="Assets\tlu-logo.png" />
+    <!-- Ảnh đại diện Trợ lý ảo TLUBot -->
+    <Resource Include="Assets\tlubot.png" />
   </ItemGroup>
 
   <PropertyGroup>
