@@ -129,7 +129,14 @@ public partial class LoginViewModel : ObservableObject
             reply.Data.GetValueOrDefault("displayName", user));
 
         if (RememberServer)
-            SettingsService.Save(new AppSettings { ServerIp = ip, Port = portNumber, UserName = user });
+        {
+            // Đọc lại cài đặt cũ rồi mới sửa, để không mất chế độ tối / thông báo
+            var saved = SettingsService.Load();
+            saved.ServerIp = ip;
+            saved.Port = portNumber;
+            saved.UserName = user;
+            SettingsService.Save(saved);
+        }
 
         LoginSucceeded?.Invoke();
     }

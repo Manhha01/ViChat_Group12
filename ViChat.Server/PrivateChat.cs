@@ -50,6 +50,10 @@ namespace ViChat.Server
             await TrySendAsync(session, MakePacket("ONLINE_LIST",
                 ("users", string.Join(",", OnlineUsers.Keys))));
 
+            // Bản 1.3: gửi kèm thời điểm offline gần nhất của mọi người (để hiện "Hoạt động 5 phút trước")
+            await TrySendAsync(session, MakePacket(PacketTypes.LastSeenList,
+                ("users", System.Text.Json.JsonSerializer.Serialize(LastSeenStore.GetAll()))));
+
             await BroadcastAsync(MakePacket("USER_STATUS",
                 ("username", name), ("status", "online")), except: session);
             return true;
@@ -61,8 +65,11 @@ namespace ViChat.Server
 
             if (OnlineUsers.TryRemove(new KeyValuePair<string, ClientSession>(session.Username, session)))
             {
+                // Ghi lại lúc thoát để người khác thấy "Hoạt động X phút trước"
+                DateTime lastSeen = LastSeenStore.MarkOffline(session.Username);
                 await BroadcastAsync(MakePacket("USER_STATUS",
-                    ("username", session.Username), ("status", "offline")), except: session);
+                    ("username", session.Username), ("status", "offline"),
+                    ("lastSeen", lastSeen.ToString("o"))), except: session);
             }
         }
 
@@ -89,17 +96,29 @@ namespace ViChat.Server
                 return;
             }
 
+            // Bản 1.6: nhắn cho chính mình = "Cloud của tôi" (ghi chú riêng, lưu trên server như tin thường)
             if (string.Equals(to, from.Username, StringComparison.OrdinalIgnoreCase))
             {
-                await SendErrorAsync(from, "BAD_REQUEST", "Không thể nhắn cho chính mình.");
+                await HandleCloudMsgAsync(from, content, p);
+                return;
+            }
+
+            // TLUBot: tin gửi cho Trợ lý ảo -> bot tự trả lời, không cần "online", không lưu CSDL
+            if (TluBot.IsBot(to))
+            {
+                await TluBot.HandleAsync(from, content);
                 return;
             }
 
             if (!OnlineUsers.TryGetValue(to, out var target))
             {
-                await SendErrorAsync(from, "USER_OFFLINE", $"{to} không online.");
+                // Bản 1.4: người nhận OFFLINE -> server lưu tin và giữ hộ, khi họ đăng nhập thì gửi bù
+                await HandleOfflineMsgAsync(from, to, content, p);
                 return;
             }
+
+            // Bản 1.3: tin này có trả lời tin nào không
+            var reply = await MessageFeatures.ResolveReplyAsync(p);
 
             // Lưu vào CSDL trước, lấy Id của tin làm msgId
             long messageId = await ChatRepository.SavePrivateMessageAsync(
@@ -112,10 +131,68 @@ namespace ViChat.Server
                 ("msgId", messageId.ToString()),
                 ("time", DateTime.Now.ToString("HH:mm")));
 
+            // Gắn replyTo / replyFrom / replyText / forwarded (nếu có) và lưu lại
+            MessageFeatures.Apply(messageId, p, reply, msg);
+
             if (!await TrySendAsync(target, msg))
             {
                 await SendErrorAsync(from, "USER_OFFLINE", $"{to} vừa ngắt kết nối.");
                 return;
+            }
+
+            await TrySendAsync(from, msg);
+        }
+
+
+        // --- 2a. BẢN 1.6: CLOUD CỦA TÔI ---
+        // Tin lưu vào CSDL với người gửi = người nhận = chính mình, chỉ gửi lại cho chính người đó.
+        private static async Task HandleCloudMsgAsync(ClientSession from, string content, Packet p)
+        {
+            var reply = await MessageFeatures.ResolveReplyAsync(p);
+            long messageId = await ChatRepository.SavePrivateMessageAsync(from.UserId!.Value, from.UserId!.Value, content);
+            var msg = MakePacket("PRIVATE_MSG",
+                ("from", from.Username!),
+                ("to", from.Username!),
+                ("content", content),
+                ("msgId", messageId.ToString()),
+                ("time", DateTime.Now.ToString("HH:mm")));
+            MessageFeatures.Apply(messageId, p, reply, msg);
+            await TrySendAsync(from, msg);
+        }
+
+        // --- 2b. BẢN 1.4: NHẮN CHO NGƯỜI ĐANG OFFLINE (store-and-forward) ---
+        // Server làm "bưu điện": lưu tin vào CSDL + ghi Id vào hộp thư chờ (OfflineQueueStore).
+        // Người gửi vẫn thấy tin của mình ngay (kèm "pending" = chưa giao). Người nhận đăng nhập lại
+        // -> client gửi GET_OFFLINE -> server gửi OFFLINE_MSGS chứa mọi tin đang chờ (Program.HandleGetOffline).
+        private static async Task HandleOfflineMsgAsync(ClientSession from, string to, string content, Packet p)
+        {
+            string? username = await ChatRepository.GetUsernameAsync(to);
+            int? receiverId = username == null ? null : await ChatRepository.GetUserIdAsync(username);
+            if (username == null || receiverId == null)
+            {
+                await SendErrorAsync(from, "USER_NOT_FOUND", $"Không có tài khoản {to}.");
+                return;
+            }
+
+            var reply = await MessageFeatures.ResolveReplyAsync(p);
+            long messageId = await ChatRepository.SavePrivateMessageAsync(from.UserId!.Value, receiverId.Value, content);
+
+            var msg = MakePacket("PRIVATE_MSG",
+                ("from", from.Username!),
+                ("to", username),
+                ("content", content),
+                ("msgId", messageId.ToString()),
+                ("time", DateTime.Now.ToString("HH:mm")),
+                ("pending", "true"));   // người nhận chưa nhận được: client người gửi hiện "Đã gửi · chờ nhận"
+            MessageFeatures.Apply(messageId, p, reply, msg);
+
+            // Người nhận có thể vừa đăng nhập trong lúc lưu: online rồi thì gửi luôn, không thì xếp vào hộp thư chờ
+            if (OnlineUsers.TryGetValue(username, out var target) && await TrySendAsync(target, msg))
+                msg.Data.Remove("pending");
+            else
+            {
+                OfflineQueueStore.Add(username, messageId);
+                Console.WriteLine($"  {from.Username} nhắn cho {username} (offline): đã lưu vào hộp thư chờ.");
             }
 
             await TrySendAsync(from, msg);

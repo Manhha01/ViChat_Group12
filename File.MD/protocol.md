@@ -1,6 +1,6 @@
 ﻿# ViChat – Đặc tả giao thức (protocol.md)
 
-Phiên bản: **1.1** (02/11/2026) – phần phòng chat viết theo code đang chạy, bổ sung `msgId` vào `NEW_MSG`.
+Phiên bản: **1.3** (30/11/2026) – thêm gói cho thu hồi, cảm xúc, trả lời, chuyển tiếp, tìm kiếm, thành viên phòng, "hoạt động x phút trước" (mục 2.9).
 Người phụ trách: Thùy. **Mọi thay đổi gói tin phải sửa file này và `PacketTypes.cs` cùng lúc**, rồi báo cả nhóm.
 
 Ký hiệu trạng thái: ✅ đã chạy · 🚧 đang làm · ⏳ chưa làm (tên người phụ trách).
@@ -176,7 +176,62 @@ TLUBot là người dùng ảo trên server (có một dòng trong bảng `Users
 |---|---|---|---|
 | `SET_AVATAR` ✅ | C→S | `image` (base64 PNG/JPEG, ≤ 200 KB) | Server lưu `Avatars/<username>.img` cạnh file chạy server, rồi gửi `AVATAR` cho mọi người đang online. Sai định dạng → `ERROR` mã `BAD_AVATAR`. |
 | `GET_AVATARS` ✅ | C→S | (trống) | Client gửi ngay sau khi vào màn chat. |
-| `AVATAR` ✅ | S→C | `username`, `image` (base64) | Mỗi người đã có ảnh một gói. Client cắt vuông, thu 128×128 trước khi gửi. |
+| `AVATAR` ✅ | S→C | `username`, `image` (base64) | Mỗi người đã có ảnh một gói. Client cắt vuông, nén JPEG 512×512 (bản 1.3, để xem phóng to vẫn nét) trước khi gửi. |
+
+### 2.9 Tính năng bản 1.3 – ✅ Hà
+
+**Trường thêm vào gói có sẵn** (không bắt buộc, client cũ bỏ qua được):
+
+| Gói | Trường thêm | Ý nghĩa |
+|---|---|---|
+| `SEND_MSG`, `PRIVATE_MSG` (C→S) | `replyTo` | `msgId` của tin đang được trả lời |
+| | `forwarded` = `"true"` | Tin này là tin chuyển tiếp |
+| `NEW_MSG`, `PRIVATE_MSG` (S→C) | `replyTo`, `replyFrom`, `replyText` | Tin được trả lời: id, người gửi, 80 ký tự đầu |
+| | `forwarded` | Như trên |
+| `HISTORY` (mỗi phần tử) | `replyTo`, `replyFrom`, `replyText`, `forwarded`, `reactions`, `kind = "recalled"` | Lịch sử mang đủ thông tin trên |
+| `USER_STATUS` (offline) | `lastSeen` | Thời điểm thoát (ISO 8601) |
+
+**Gói mới:**
+
+| Gói | Chiều | Trường | Ghi chú |
+|---|---|---|---|
+| `RECALL_MSG` | C→S | `msgId` | Chỉ người gửi được thu hồi. Lỗi: `BAD_REQUEST`, `NOT_ALLOWED` |
+| `MSG_RECALLED` | S→C | `msgId` | Gửi cho cả phòng / hai người chat riêng. Nội dung trong DB đổi thành "Tin nhắn đã được thu hồi" |
+| `REACT` | C→S | `msgId`, `emoji` | Mỗi người 1 cảm xúc / tin; gửi lại đúng emoji đang chọn = bỏ |
+| `REACTIONS` | S→C | `msgId`, `reactions` | `reactions` = chuỗi JSON `{"👍":["an","binh"],"❤️":["hà"]}` |
+| `SEARCH_MSG` | C→S | `query` | Từ 2 ký tự. Chỉ tìm trong phòng mình là thành viên + chat riêng của mình |
+| `SEARCH_RESULT` | S→C | `query`, `results` | `results` = JSON `[{msgId, from, content, time, room, peer}]`, tối đa 30 |
+| `GET_ROOM_MEMBERS` | C→S | `room` | Phải đang ở trong phòng |
+| `ROOM_MEMBERS` | S→C | `room`, `members`, `isAdmin` | `members` = JSON `[{username, isAdmin, online}]`; `isAdmin` = người nhận có phải quản trị |
+| `KICK_MEMBER` | C→S | `room`, `username` | Chỉ quản trị. Lỗi: `NOT_ADMIN`, `USER_NOT_FOUND`, `BAD_REQUEST` (tự xóa mình) |
+| `KICKED` | S→C | `room`, `by` | Gửi cho người bị xóa (nếu đang online) |
+| `LAST_SEEN_LIST` | S→C | `users` | Gửi ngay sau đăng nhập: JSON `{"an":"2026-11-30T08:00:00Z", ...}` |
+
+**Lưu trữ phía server** (không đổi cấu trúc DB, không cần migration): `MessageExtras.json` (cảm xúc, trả lời, chuyển tiếp theo `msgId`) và `LastSeen.json` (giờ thoát của từng người), nằm cạnh file chạy của server.
+
+---
+
+## 2.10. Bản 1.4: tin offline, tìm @tên, ghim tin, ảnh nhóm, tải lại file cũ
+
+| Gói | Chiều | Data | Ghi chú |
+|---|---|---|---|
+| `PRIVATE_MSG` (bổ sung) | S→C | thêm `pending = "true"` | Người nhận đang offline: server đã lưu, đang giữ hộ |
+| `GET_OFFLINE` | C→S | – | Client gửi ngay khi mở cửa sổ chat |
+| `PEER_LIST` | S→C | `users` = JSON `["an","binh"]` | Những người mình đã từng nhắn riêng |
+| `OFFLINE_MSGS` | S→C | `messages` = JSON giống `HISTORY` | Tin (chữ / file) nhận được lúc offline; gửi xong server xóa khỏi hộp thư chờ |
+| `DELIVERED` | S→C | `msgIds` = JSON `["12","13"]` | Báo người gửi: tin offline đã tới người nhận |
+| `SEARCH_USER` | C→S | `query` (vd. `@an`) | Tìm theo tên đăng nhập / tên hiển thị, tối đa 10 người |
+| `USER_RESULT` | S→C | `query`, `users` = JSON `[{username, displayName, online}]` | |
+| `PIN_MSG` | C→S | `msgId`, `pin` = `true`/`false` | Ai trong cuộc trò chuyện cũng ghim được; mỗi cuộc 1 tin |
+| `PINNED` | S→C | `msgId` (rỗng = bỏ ghim), `from`, `content`, `by`, + `room` **hoặc** `userA`,`userB` | Gửi cho cả cuộc trò chuyện |
+| `HISTORY` / `PRIVATE_HISTORY` (bổ sung) | S→C | thêm `pinned` = JSON `{msgId, from, content, by}` hoặc `""` | |
+| `SET_ROOM_AVATAR` | C→S | `room`, `image` (base64 PNG/JPEG ≤ 200 KB) | Thành viên đang ở trong phòng mới đổi được |
+| `ROOM_AVATAR` | S→C | `room`, `image` | Gửi cho mọi người online; `GET_AVATARS` cũng trả kèm |
+| `FILE_GET` | C→S | `msgId` | Xin tải lại file / ảnh đang lưu trên server |
+| `FILE_START` (bổ sung) | S→C | `targetType = "download"`, `msgId` | Trả lời `FILE_GET`, sau đó là `FILE_CHUNK`… `FILE_END` như file thường |
+| `FILE_SAVED` | S→C | `fileId`, `msgId` | File vừa gửi đã lưu vào CSDL → bong bóng file có msgId (ghim, thả cảm xúc, trả lời được) |
+
+Lưu trữ phía server (file JSON cạnh server, **không đổi cấu trúc CSDL**): `OfflineQueue.json` (hộp thư chờ: username → danh sách msgId), `Pins.json` (khóa `#phòng` hoặc `@a|b` → tin ghim), thư mục `RoomAvatars/` (ảnh nhóm, tên file = mã HEX của tên phòng).
 
 ---
 
@@ -211,7 +266,7 @@ TLUBot là người dùng ảo trên server (có một dòng trong bảng `Users
 | 2 | `ONLINE_LIST` có tên hiển thị? | Có `displayName` | Chờ họp |
 | 3 | `PRIVATE_MSG` gửi bản sao cho người gửi? | Có | Chờ họp |
 | 4 | File: chỉ relay hay lưu thêm? | Vừa lưu vào `Uploads/` vừa relay | Đang làm theo đề xuất |
-| 5 | Người nhận offline có nhận file sau? | Phiên bản 1 không hỗ trợ (`USER_NOT_FOUND`) | Chờ họp |
+| 5 | Người nhận offline có nhận file sau? | Có (bản 1.4): server lưu file, đăng nhập lại nhận qua `OFFLINE_MSGS` + `FILE_GET` | Đã làm |
 
 ### Quyết định đã chốt
 
@@ -226,3 +281,5 @@ TLUBot là người dùng ảo trên server (có một dòng trong bảng `Users
 | 1.0 | – | Bản đề xuất đầu tiên (Thùy) |
 | 1.1 | 02/11/2026 | Viết lại phần phòng chat theo code hiện tại; thêm `msgId` vào `NEW_MSG`; thêm `BAD_ROOM_NAME`; thống nhất khóa `content`; khung gói big-endian; ghi trạng thái từng phần |
 | 1.2 | 29/11/2026 | Đổi ViBot thành TLUBot (mục 2.7, thêm `TYPING` từ bot); thêm gói ảnh đại diện (mục 2.8) |
+| 1.3 | 30/11/2026 | Thêm mục 2.9: thu hồi, cảm xúc, trả lời, chuyển tiếp, tìm theo nội dung, xem / xóa thành viên phòng, giờ hoạt động gần nhất |
+| 1.4 | 07/12/2026 | Thêm mục 2.10: nhắn cho người offline (server giữ hộ), tìm người bằng @tên, ghim tin, ảnh nhóm, tải lại file cũ từ server |

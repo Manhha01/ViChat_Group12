@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Logo Trường Đại học Thủy Lợi dùng trong giao diện TLUChat -->
     <Resource Include="Assets\tlu-logo.png" />
+    <!-- Ảnh đại diện Trợ lý ảo TLUBot -->
+    <Resource Include="Assets\tlubot.png" />
   </ItemGroup>
 
   <PropertyGroup>

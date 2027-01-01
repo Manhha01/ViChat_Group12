@@ -1,0 +1,84 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!-- Bản 1.4: chữ trên giao diện bằng TIẾNG VIỆT. Mỗi chữ có một khóa "S.xxx"; giao diện dùng {DynamicResource S.xxx}
+         nên đổi ngôn ngữ (LanguageService.Apply) là chữ đổi ngay, không cần mở lại cửa sổ. -->
+    <sys:String x:Key="S.ViewAvatar" xml:space="preserve">Xem ảnh đại diện</sys:String>
+    <sys:String x:Key="S.ForwardedTag" xml:space="preserve">↪ Đã chuyển tiếp</sys:String>
+    <sys:String x:Key="S.Reply" xml:space="preserve">Trả lời</sys:String>
+    <sys:String x:Key="S.Forward" xml:space="preserve">Chuyển tiếp</sys:String>
+    <sys:String x:Key="S.MenuReply" xml:space="preserve">↩  Trả lời</sys:String>
+    <sys:String x:Key="S.MenuForward" xml:space="preserve">↪  Chuyển tiếp</sys:String>
+    <sys:String x:Key="S.MenuCopy" xml:space="preserve">⧉  Sao chép</sys:String>
+    <sys:String x:Key="S.MenuPin" xml:space="preserve">📌  Ghim tin nhắn</sys:String>
+    <sys:String x:Key="S.MenuDownload" xml:space="preserve">⬇  Tải về từ server</sys:String>
+    <sys:String x:Key="S.MenuRecall" xml:space="preserve">⟲  Thu hồi (với mọi người)</sys:String>
+    <sys:String x:Key="S.MenuDeleteMine" xml:space="preserve">🗑  Xóa ở phía tôi</sys:String>
+    <sys:String x:Key="S.ShaTip" xml:space="preserve">Mã SHA-256 của file khớp với file gốc: file không bị lỗi khi truyền</sys:String>
+    <sys:String x:Key="S.ShaOk" xml:space="preserve">✔ SHA-256 đã xác thực</sys:String>
+    <sys:String x:Key="S.School" xml:space="preserve">Đại học Thủy Lợi</sys:String>
+    <sys:String x:Key="S.NavChatTip" xml:space="preserve">Chat nhóm</sys:String>
+    <sys:String x:Key="S.NavChat" xml:space="preserve">Chat</sys:String>
+    <sys:String x:Key="S.NavPeopleTip" xml:space="preserve">Danh bạ (chat riêng)</sys:String>
+    <sys:String x:Key="S.NavPeople" xml:space="preserve">Danh bạ</sys:String>
+    <sys:String x:Key="S.Settings" xml:space="preserve">Cài đặt</sys:String>
+    <sys:String x:Key="S.Online" xml:space="preserve">Đang hoạt động</sys:String>
+    <sys:String x:Key="S.ChangeAvatar" xml:space="preserve">Đổi ảnh đại diện</sys:String>
+    <sys:String x:Key="S.DarkMode" xml:space="preserve">Chế độ tối</sys:String>
+    <sys:String x:Key="S.Notify" xml:space="preserve">Thông báo khi có tin nhắn mới</sys:String>
+    <sys:String x:Key="S.Logout" xml:space="preserve">Đăng xuất</sys:String>
+    <sys:String x:Key="S.SearchHint" xml:space="preserve">Tìm kiếm... (gõ @ để tìm người)</sys:String>
+    <sys:String x:Key="S.NewRoom" xml:space="preserve">Tạo phòng mới</sys:String>
+    <sys:String x:Key="S.NewRoomName" xml:space="preserve">Tên phòng mới</sys:String>
+    <sys:String x:Key="S.Create" xml:space="preserve">Tạo</sys:String>
+    <sys:String x:Key="S.Users" xml:space="preserve">Người dùng</sys:String>
+    <sys:String x:Key="S.MsgHits" xml:space="preserve">Tin nhắn có chứa từ khóa</sys:String>
+    <sys:String x:Key="S.RoomAvatarBtn" xml:space="preserve">🖼 Ảnh nhóm</sys:String>
+    <sys:String x:Key="S.RoomAvatarTip" xml:space="preserve">Đổi ảnh nhóm</sys:String>
+    <sys:String x:Key="S.MembersBtn" xml:space="preserve">👥 Thành viên</sys:String>
+    <sys:String x:Key="S.Leave" xml:space="preserve">Rời phòng</sys:String>
+    <sys:String x:Key="S.Remove" xml:space="preserve">Xóa</sys:String>
+    <sys:String x:Key="S.Unpin" xml:space="preserve">Bỏ ghim</sys:String>
+    <sys:String x:Key="S.PinTip" xml:space="preserve">Bấm để xem tin đã ghim</sys:String>
+    <sys:String x:Key="S.Pinned" xml:space="preserve">📌 Tin nhắn đã ghim</sys:String>
+    <sys:String x:Key="S.CancelReply" xml:space="preserve">Hủy trả lời</sys:String>
+    <sys:String x:Key="S.ComposeHint" xml:space="preserve">Nhập tin nhắn... (gõ @ để nhắc tên)</sys:String>
+    <sys:String x:Key="S.SendFile" xml:space="preserve">Gửi file</sys:String>
+    <sys:String x:Key="S.SendImage" xml:space="preserve">Gửi ảnh</sys:String>
+    <sys:String x:Key="S.Emoji" xml:space="preserve">Chèn emoji</sys:String>
+    <sys:String x:Key="S.Send" xml:space="preserve">Gửi</sys:String>
+    <sys:String x:Key="S.ForwardTitle" xml:space="preserve">Chuyển tiếp tin nhắn</sys:String>
+    <sys:String x:Key="S.Cancel" xml:space="preserve">Hủy</sys:String>
+    <sys:String x:Key="S.SendArrow" xml:space="preserve">Gửi ➜</sys:String>
+    <sys:String x:Key="S.ZoomHint" xml:space="preserve">Lăn chuột để phóng to / thu nhỏ · Esc để đóng</sys:String>
+    <sys:String x:Key="S.ZoomOut" xml:space="preserve">Thu nhỏ</sys:String>
+    <sys:String x:Key="S.ZoomIn" xml:space="preserve">Phóng to</sys:String>
+    <sys:String x:Key="S.Close" xml:space="preserve">Đóng</sys:String>
+    <sys:String x:Key="S.Language" xml:space="preserve">Ngôn ngữ</sys:String>
+    <sys:String x:Key="S.LangVi" xml:space="preserve">Tiếng Việt</sys:String>
+    <sys:String x:Key="S.LangEn" xml:space="preserve">English</sys:String>
+    <sys:String x:Key="S.Support" xml:space="preserve">Hỗ trợ</sys:String>
+    <sys:String x:Key="S.About" xml:space="preserve">Thông tin phiên bản</sys:String>
+    <sys:String x:Key="S.Contact" xml:space="preserve">Liên hệ</sys:String>
+    <sys:String x:Key="S.Shortcuts" xml:space="preserve">Phím tắt</sys:String>
+    <sys:String x:Key="S.Exit" xml:space="preserve">Thoát</sys:String>
+    <sys:String x:Key="S.AboutBody" xml:space="preserve">TLUChat phiên bản 1.4&#10;Ứng dụng nhắn tin nhiều phòng qua TCP (C# .NET, WPF + Blazor).&#10;Bài tập lớn môn Lập trình mạng – Nhóm 12, lớp 66ANM2, Trường Đại học Thủy Lợi.&#10;&#10;Tính năng: phòng chat, chat riêng, gửi file kèm kiểm tra SHA-256, nhắn cho người offline, ghim tin, tìm kiếm, TLUBot.</sys:String>
+    <sys:String x:Key="S.ContactBody" xml:space="preserve">Địa chỉ: 175 Tây Sơn, P. Kim Liên, Hà Nội&#10;Email: daihocthuyloi@tlu.edu.vn&#10;Điện thoại: 0375758874&#10;&#10;Gặp lỗi? Hãy nhắn cho nhóm 12 kèm ảnh chụp màn hình.</sys:String>
+    <sys:String x:Key="S.ShortcutsBody" xml:space="preserve">Enter: gửi tin nhắn&#10;Shift + Enter: xuống dòng&#10;Ctrl + F: tìm tin nhắn trong cuộc trò chuyện&#10;Enter / Shift + Enter (trong ô tìm): tin cũ hơn / mới hơn&#10;Esc: đóng ô tìm kiếm, ảnh phóng to&#10;@: nhắc tên trong phòng · @tên ở ô tìm kiếm: tìm người</sys:String>
+    <sys:String x:Key="S.SearchInChat" xml:space="preserve">Tìm tin nhắn trong cuộc trò chuyện (Ctrl+F)</sys:String>
+    <sys:String x:Key="S.SearchInChatHint" xml:space="preserve">Tìm trong cuộc trò chuyện...</sys:String>
+    <sys:String x:Key="S.Prev" xml:space="preserve">Tin trước (cũ hơn)</sys:String>
+    <sys:String x:Key="S.Next" xml:space="preserve">Tin sau (mới hơn)</sys:String>
+    <sys:String x:Key="S.NoResult" xml:space="preserve">Không có kết quả</sys:String>
+    <sys:String x:Key="S.Typing" xml:space="preserve">Đang nhập...</sys:String>
+    <sys:String x:Key="S.BotReady" xml:space="preserve">Luôn sẵn sàng</sys:String>
+    <sys:String x:Key="S.Offline" xml:space="preserve">Ngoại tuyến</sys:String>
+    <sys:String x:Key="S.ActiveAgo" xml:space="preserve">Hoạt động {0} trước</sys:String>
+    <sys:String x:Key="S.Members" xml:space="preserve">{0} thành viên</sys:String>
+    <sys:String x:Key="S.MembersJoin" xml:space="preserve">{0} thành viên · Bấm để vào</sys:String>
+    <sys:String x:Key="S.PeopleInRoom" xml:space="preserve">{0} người trong phòng</sys:String>
+    <sys:String x:Key="S.FewSec" xml:space="preserve">vài giây</sys:String>
+    <sys:String x:Key="S.Min" xml:space="preserve">{0} phút</sys:String>
+    <sys:String x:Key="S.Hour" xml:space="preserve">{0} giờ</sys:String>
+    <sys:String x:Key="S.Day" xml:space="preserve">{0} ngày</sys:String>
+</ResourceDictionary>

@@ -9,6 +9,13 @@ public class AppSettings
     public string ServerIp { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 5000;
     public string UserName { get; set; } = "";
+
+    // Bản 1.3
+    public bool DarkMode { get; set; }                 // chế độ tối
+    public bool Notifications { get; set; } = true;    // thông báo khi có tin nhắn mới
+
+    // Bản 1.4
+    public string Language { get; set; } = "vi";       // "vi" = Tiếng Việt, "en" = English
 }
 
 public static class SettingsService

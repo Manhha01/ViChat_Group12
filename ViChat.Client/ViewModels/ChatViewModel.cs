@@ -3,11 +3,14 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
 using System.Windows.Data;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ViChat.Client.Models;
+using ViChat.Client.Services;
 using ViChat.Shared;
 
 namespace ViChat.Client.ViewModels;
@@ -36,12 +39,43 @@ public partial class ChatViewModel : ObservableObject
     private static readonly JsonSerializerOptions HistoryJson = new(JsonSerializerDefaults.Web);
 
     // Một tin trong gói HISTORY / PRIVATE_HISTORY (khớp với ChatRepository.HistoryItem của server)
+    // Bản 1.3: thêm thông tin trả lời, chuyển tiếp, cảm xúc (không có thì nhận giá trị mặc định)
     private record HistoryDto(string MsgId, string From, string Content, string Time,
-                              string Kind, string? FileName, long FileSize);
+                              string Kind, string? FileName, long FileSize,
+                              string? ReplyTo = null, string? ReplyFrom = null, string? ReplyText = null,
+                              bool Forwarded = false, Dictionary<string, List<string>>? Reactions = null);
+
+    // Một kết quả trong gói SEARCH_RESULT (khớp ChatRepository.SearchItem của server)
+    private record SearchDto(string MsgId, string From, string Content, string Time, string Room, string Peer);
+
+    // Một thành viên trong gói ROOM_MEMBERS
+    private record MemberDto(string Username, bool IsAdmin, bool Online);
+
+    // Bản 1.4: một người trong USER_RESULT, tin đang ghim (khóa "pinned" của HISTORY và gói PINNED)
+    private record UserDto(string Username, string DisplayName, bool Online);
+    private record PinDto(string MsgId, string From, string Content, string By);
+
+    // Bản 1.4: những file đang tải lại từ server (FILE_GET) -> kể cả file của chính mình cũng phải nhận
+    private readonly HashSet<string> _downloadIds = new();
+    private readonly HashSet<string> _requestedFiles = new();   // msgId đã xin tải, tránh xin 2 lần
+    private const long AutoDownloadImageBytes = 5L * 1024 * 1024;   // ảnh cũ dưới 5 MB thì tự tải để hiện luôn
 
     // ===== Đang nhập (chat riêng) =====
     private bool _typingSent;        // đã báo "đang nhập" cho người kia chưa
     private string _typingTo = "";   // đang báo cho ai
+
+    // ===== Bản 1.3 =====
+    private readonly DispatcherTimer _lastSeenTimer;   // mỗi 30 giây cập nhật chữ "Hoạt động x phút trước"
+    private readonly DispatcherTimer _toastTimer;      // tự ẩn thông báo tin mới sau 5 giây
+    private readonly DispatcherTimer _searchTimer;     // gõ xong 0,4 giây mới gửi tìm kiếm (đỡ gửi mỗi phím)
+    private readonly Dictionary<string, DateTime> _lastSeen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _roomMemberNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HiddenMessageStore _hidden;       // tin đã "xóa ở phía tôi"
+    private RoomItem? _toastRoom;                      // bấm vào thông báo -> mở cuộc trò chuyện này
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    // "@abc" ở cuối ô nhập -> đang gõ tên để nhắc
+    private static readonly Regex MentionTail = new(@"(?:^|\s)@([\p{L}\p{N}_.\-]*)$");
 
     // Cột trái: chứa CẢ phòng chat lẫn chat riêng; RoomsView lọc theo tab đang chọn
     public ObservableCollection<RoomItem> Rooms { get; } = new();
@@ -64,6 +98,58 @@ public partial class ChatViewModel : ObservableObject
     private string notice = "";
     public bool HasNotice => Notice.Length > 0;
 
+    // ===== Bản 1.3: trả lời, chuyển tiếp =====
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsReplying))]
+    private ChatMessage? replyingTo;                   // đang trả lời tin này (hiện thanh nhỏ trên ô nhập)
+    public bool IsReplying => ReplyingTo != null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsForwarding))]
+    private ChatMessage? forwardingMessage;            // đang chọn nơi để chuyển tiếp tin này
+    public bool IsForwarding => ForwardingMessage != null;
+    public ObservableCollection<RoomItem> ForwardTargets { get; } = new();
+
+    // ===== Nhắc tên (@) =====
+    public ObservableCollection<string> MentionSuggestions { get; } = new();
+    [ObservableProperty] private bool isMentionOpen;
+
+    // ===== Tìm theo nội dung tin =====
+    public ObservableCollection<SearchResultItem> SearchResults { get; } = new();
+    [ObservableProperty] private bool hasSearchResults;
+
+    // ===== Bản 1.4: tìm người bằng "@tên" (giống Telegram) =====
+    public ObservableCollection<UserResultItem> UserResults { get; } = new();
+    [ObservableProperty] private bool hasUserResults;
+
+    public event Action<ChatMessage>? ScrollToMessageRequested;   // bấm thanh ghim -> cuộn tới tin đó
+
+    // ===== Thành viên phòng =====
+    public ObservableCollection<MemberItem> RoomMembers { get; } = new();
+    [ObservableProperty] private bool isMembersOpen;
+    [ObservableProperty] private bool isRoomAdmin;
+
+    // ===== Thông báo tin mới (khung nhỏ góc dưới phải) =====
+    [ObservableProperty] private string toastTitle = "";
+    [ObservableProperty] private string toastText = "";
+    [ObservableProperty] private bool isToastVisible;
+    public bool IsWindowActive { get; set; } = true;   // cửa sổ đang được chọn không (ChatWindow cập nhật)
+
+    // ===== Giao diện sáng / tối, bật tắt thông báo (lưu vào settings.json) =====
+    [ObservableProperty] private bool isDarkMode;
+    [ObservableProperty] private bool notificationsEnabled = true;
+
+    // ===== Xem ảnh đại diện phóng to =====
+    [ObservableProperty] private bool isAvatarZoomOpen;
+    [ObservableProperty] private string zoomName = "";
+    [ObservableProperty] private AvatarEntry? zoomAvatar;
+    [ObservableProperty] private double zoomScale = 1;
+    public string ZoomInitials => AvatarHelper.Initials(ZoomName);
+    public string ZoomColor => AvatarHelper.ColorFor(ZoomName.Length > 0 ? ZoomName : "?");
+
+    public event Action? NotificationRequested;   // báo cửa sổ: nháy thanh taskbar + phát tiếng
+    public event Action? FocusInputRequested;     // báo cửa sổ: đưa con trỏ về cuối ô nhập
+
     // ===== Tab cột trái: "Phòng" / "Mọi người" =====
     private bool _showPeople;
     public bool ShowPeople
@@ -76,8 +162,10 @@ public partial class ChatViewModel : ObservableObject
             RoomsView.Refresh();
 
             // Đổi tab -> chọn mục đầu tiên của tab mới (nếu mục đang chọn không thuộc tab này)
-            if (SelectedRoom == null || SelectedRoom.IsPrivate != value)
-                SelectedRoom = Rooms.FirstOrDefault(r => r.IsPrivate == value && r.IsJoined);
+            // Bản 1.4: TLUBot nằm ở tab "Phòng" -> về tab Phòng thì ưu tiên chọn phòng thật (General) trước
+            if (SelectedRoom == null || SelectedRoom.IsInPeopleTab != value)
+                SelectedRoom = Rooms.FirstOrDefault(r => r.IsInPeopleTab == value && r.IsJoined && !r.IsBot)
+                               ?? Rooms.FirstOrDefault(r => r.IsInPeopleTab == value && r.IsJoined);
         }
     }
     public bool ShowRooms
@@ -87,7 +175,7 @@ public partial class ChatViewModel : ObservableObject
     }
 
     // Tổng tin riêng chưa đọc -> hiện chấm số trên tab "Mọi người"
-    public int PrivateUnreadTotal => Rooms.Where(r => r.IsPrivate).Sum(r => r.UnreadCount);
+    public int PrivateUnreadTotal => Rooms.Where(r => r.IsInPeopleTab).Sum(r => r.UnreadCount);
     public bool HasPrivateUnread => PrivateUnreadTotal > 0;
 
     public event Action? MessagesChanged;   // báo cửa sổ cuộn xuống tin mới nhất
@@ -95,11 +183,37 @@ public partial class ChatViewModel : ObservableObject
 
     public ChatViewModel()
     {
+        // Bản 1.3: đọc cài đặt giao diện, kho tin đã ẩn, đăng ký nghe thao tác trên tin nhắn
+        var settings = SettingsService.Load();
+        isDarkMode = settings.DarkMode;                 // gán thẳng field: không lưu lại file khi khởi động
+        notificationsEnabled = settings.Notifications;
+        _hidden = new HiddenMessageStore(App.Network.UserName);
+        ChatMessage.ActionRequested += OnMessageAction;
+
+        _lastSeenTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _lastSeenTimer.Tick += (_, _) => { foreach (var r in Rooms.Where(r => r.IsPrivate)) r.RefreshTime(); };
+        _lastSeenTimer.Start();
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _toastTimer.Tick += (_, _) => { IsToastVisible = false; _toastTimer.Stop(); };
+
+        _searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            // Bản 1.4: bắt đầu bằng "@" -> tìm NGƯỜI DÙNG trên server, còn lại -> tìm NỘI DUNG tin nhắn
+            if (IsUserSearch)
+                _ = SafeSendAsync(PacketTypes.SearchUser, new() { ["query"] = SearchText.Trim() });
+            else
+                _ = SafeSendAsync(PacketTypes.SearchMsg, new() { ["query"] = SearchText.Trim() });
+        };
+
         RoomsView = CollectionViewSource.GetDefaultView(Rooms);
         RoomsView.Filter = o => o is RoomItem r &&
-            r.IsPrivate == ShowPeople &&                         // chỉ hiện mục của tab đang chọn
-            (SearchText.Trim().Length == 0 ||
-             r.Name.Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase));
+            r.IsInPeopleTab == ShowPeople &&                     // chỉ hiện mục của tab đang chọn (TLUBot ở tab Phòng)
+            (SearchName.Length == 0 ||
+             r.Name.Contains(SearchName, StringComparison.OrdinalIgnoreCase) ||
+             r.DisplayName.Contains(SearchName, StringComparison.OrdinalIgnoreCase));
 
         App.Network.PacketReceived += OnPacket;
 
@@ -121,6 +235,11 @@ public partial class ChatViewModel : ObservableObject
         general.IsJoined = true;
         SelectedRoom = general;
 
+        // TLUBot: Trợ lý ảo luôn có sẵn, luôn online. Bản 1.4: ghim đầu tab "Phòng" (không còn ở tab "Mọi người")
+        var bot = GetOrAddUser(BotInfo.Username);
+        bot.IsOnline = true;
+        Rooms.Move(Rooms.IndexOf(bot), 0);
+
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _refreshTimer.Tick += (_, _) => _ = SafeSendAsync("ROOM_LIST");
         _refreshTimer.Start();
@@ -132,7 +251,8 @@ public partial class ChatViewModel : ObservableObject
         _ = SafeSendAsync("ROOM_LIST");
         _ = SafeSendAsync("ONLINE_LIST");
         RequestRoomHistory("General");
-        _ = SafeSendAsync(PacketTypes.GetAvatars);   // xin ảnh đại diện của mọi người
+        _ = SafeSendAsync(PacketTypes.GetAvatars);   // xin ảnh đại diện của mọi người (+ ảnh nhóm)
+        _ = SafeSendAsync(PacketTypes.GetOffline);   // bản 1.4: xin tin nhận được lúc offline + danh sách người đã nhắn
     }
 
     // Gọi khi đóng cửa sổ: hủy đăng ký sự kiện, dừng timer, xóa file nhận dở
@@ -145,6 +265,10 @@ public partial class ChatViewModel : ObservableObject
         _refreshTimer.Stop();
         _noticeTimer.Stop();
         _typingTimer.Stop();
+        _lastSeenTimer.Stop();
+        _toastTimer.Stop();
+        _searchTimer.Stop();
+        ChatMessage.ActionRequested -= OnMessageAction;
     }
 
     // ================== NHẬN GÓI TỪ SERVER ==================
@@ -188,13 +312,19 @@ public partial class ChatViewModel : ObservableObject
 
             // ----- Lịch sử tin nhắn từ CSDL -----
             case "HISTORY":
-                AddHistory(GetOrAddRoom(room), p.Data.GetValueOrDefault("messages", "[]"));
+                var histRoom = GetOrAddRoom(room);
+                AddHistory(histRoom, p.Data.GetValueOrDefault("messages", "[]"));
+                SetPin(histRoom, ParsePin(p.Data.GetValueOrDefault("pinned", "")));   // bản 1.4
                 break;
 
             case "PRIVATE_HISTORY":
                 string with = p.Data.GetValueOrDefault("with", "");
                 if (with.Length > 0)
-                    AddHistory(GetOrAddUser(with), p.Data.GetValueOrDefault("messages", "[]"));
+                {
+                    var histChat = GetOrAddUser(with);
+                    AddHistory(histChat, p.Data.GetValueOrDefault("messages", "[]"));
+                    SetPin(histChat, ParsePin(p.Data.GetValueOrDefault("pinned", "")));
+                }
                 break;
 
             // ----- Chat riêng, online, đang nhập (phần server của Đạt) -----
@@ -204,11 +334,18 @@ public partial class ChatViewModel : ObservableObject
 
             case "USER_STATUS":
                 string who = p.Data.GetValueOrDefault("username", "");
-                if (who.Length > 0 && !IsMe(who))
+                if (who.Length > 0 && !IsMe(who) && !IsBotName(who))
                 {
                     var u = GetOrAddUser(who);
                     u.IsOnline = p.Data.GetValueOrDefault("status") == "online";
                     if (!u.IsOnline) u.IsTyping = false;
+                    // Bản 1.3: offline kèm thời điểm -> "Hoạt động x phút trước"
+                    if (DateTime.TryParse(p.Data.GetValueOrDefault("lastSeen", ""), null,
+                            System.Globalization.DateTimeStyles.RoundtripKind, out var seen))
+                    {
+                        _lastSeen[who] = seen;
+                        u.LastSeen = seen;
+                    }
                 }
                 break;
 
@@ -247,6 +384,55 @@ public partial class ChatViewModel : ObservableObject
                 catch (FormatException) { /* ảnh hỏng: giữ avatar chữ cái */ }
                 break;
 
+            // ----- Bản 1.3 -----
+            case PacketTypes.MsgRecalled:
+                OnMessageRecalled(p.Data.GetValueOrDefault("msgId", ""));
+                break;
+            case PacketTypes.Reactions:
+                OnReactions(p.Data.GetValueOrDefault("msgId", ""), p.Data.GetValueOrDefault("reactions", "{}"));
+                break;
+            case PacketTypes.SearchResult:
+                OnSearchResult(p.Data.GetValueOrDefault("query", ""), p.Data.GetValueOrDefault("results", "[]"));
+                break;
+            case PacketTypes.RoomMembers:
+                OnRoomMembers(room, p.Data.GetValueOrDefault("members", "[]"), p.Data.GetValueOrDefault("isAdmin") == "true");
+                break;
+            case PacketTypes.Kicked:
+                OnKicked(room, p.Data.GetValueOrDefault("by", "quản trị"));
+                break;
+            case PacketTypes.LastSeenList:
+                OnLastSeenList(p.Data.GetValueOrDefault("users", "{}"));
+                break;
+
+            // ----- Bản 1.4 -----
+            case PacketTypes.PeerList:
+                OnPeerList(p.Data.GetValueOrDefault("users", "[]"));
+                break;
+            case PacketTypes.OfflineMsgs:
+                OnOfflineMessages(p.Data.GetValueOrDefault("messages", "[]"));
+                break;
+            case PacketTypes.Delivered:
+                OnDelivered(p.Data.GetValueOrDefault("msgIds", "[]"));
+                break;
+            case PacketTypes.UserResult:
+                OnUserResult(p.Data.GetValueOrDefault("query", ""), p.Data.GetValueOrDefault("users", "[]"));
+                break;
+            case PacketTypes.Pinned:
+                OnPinned(p);
+                break;
+            case PacketTypes.RoomAvatar:
+                try
+                {
+                    if (room.Length > 0)
+                        AvatarStore.Set("#" + room, Convert.FromBase64String(p.Data.GetValueOrDefault("image", "")));
+                }
+                catch (FormatException) { }
+                break;
+            case PacketTypes.FileSaved:
+                if (_fileMessages.TryGetValue(p.Data.GetValueOrDefault("fileId", ""), out var savedMsg))
+                    savedMsg.MsgId = p.Data.GetValueOrDefault("msgId", "");
+                break;
+
             case "ERROR":
                 ShowNotice(p.Data.GetValueOrDefault("message", "Có lỗi xảy ra"));
                 break;
@@ -273,8 +459,9 @@ public partial class ChatViewModel : ObservableObject
             list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             StringComparer.OrdinalIgnoreCase);
 
+        // TLUBot luôn online (server không đưa bot vào danh sách)
         foreach (var r in Rooms.Where(r => r.IsPrivate).ToList())
-            r.IsOnline = names.Contains(r.Name);
+            r.IsOnline = IsBotName(r.Name) || names.Contains(r.Name);
 
         foreach (string n in names)
             if (!IsMe(n)) GetOrAddUser(n).IsOnline = true;
@@ -292,7 +479,13 @@ public partial class ChatViewModel : ObservableObject
             Content = p.Data.GetValueOrDefault("content", ""),
             Time = p.Data.GetValueOrDefault("time", ""),
             IsSystem = from == "Hệ thống",
-            IsMine = IsMe(from)
+            IsMine = IsMe(from),
+            // Bản 1.3: trả lời, chuyển tiếp, nhắc tên
+            ReplyTo = p.Data.GetValueOrDefault("replyTo", ""),
+            ReplyFrom = p.Data.GetValueOrDefault("replyFrom", ""),
+            ReplyText = p.Data.GetValueOrDefault("replyText", ""),
+            IsForwarded = p.Data.GetValueOrDefault("forwarded") == "true",
+            MentionsMe = !IsMe(from) && from != "Hệ thống" && IsMentioningMe(p.Data.GetValueOrDefault("content", ""))
         };
         AddToRoom(GetOrAddRoom(roomName), msg);
     }
@@ -309,6 +502,12 @@ public partial class ChatViewModel : ObservableObject
         var chat = GetOrAddUser(peer);
         if (!mine) chat.IsTyping = false;        // đã gửi tin -> hết "đang nhập"
 
+        // TLUBot gửi kèm nút câu hỏi gợi ý: xóa nút ở các tin cũ, chỉ tin mới nhất có nút
+        var suggestions = ParseSuggestions(p);
+        if (suggestions.Length > 0)
+            foreach (var old in GetMessages(chat.Key).Where(m => m.HasSuggestions).ToList())
+                old.Suggestions = Array.Empty<string>();
+
         var msg = new ChatMessage
         {
             Room = chat.Key,
@@ -316,10 +515,19 @@ public partial class ChatViewModel : ObservableObject
             From = from,
             Content = p.Data.GetValueOrDefault("content", ""),
             Time = p.Data.GetValueOrDefault("time", ""),
-            IsMine = mine
+            IsMine = mine,
+            Suggestions = suggestions,
+            ReplyTo = p.Data.GetValueOrDefault("replyTo", ""),
+            ReplyFrom = p.Data.GetValueOrDefault("replyFrom", ""),
+            ReplyText = p.Data.GetValueOrDefault("replyText", ""),
+            IsForwarded = p.Data.GetValueOrDefault("forwarded") == "true",
+            // Bản 1.4: người nhận đang offline -> server giữ hộ tin, chưa tới nơi
+            Status = mine && p.Data.GetValueOrDefault("pending") == "true" ? PendingText : ""
         };
         AddToRoom(chat, msg);
     }
+
+    private const string PendingText = "Đã gửi · chờ người nhận online";
 
     // Thêm một bong bóng vào phòng/chat riêng + cập nhật dòng tin cuối, số chưa đọc
     private void AddToRoom(RoomItem room, ChatMessage msg)
@@ -337,11 +545,20 @@ public partial class ChatViewModel : ObservableObject
 
         OnPropertyChanged(nameof(PrivateUnreadTotal));
         OnPropertyChanged(nameof(HasPrivateUnread));
+
+        Notify(room, msg);   // bản 1.3: thông báo tin mới
     }
 
     // ================== NHẬN FILE ==================
     private void OnFileStart(Packet p)
     {
+        // Bản 1.4: server gửi lại file cũ mình đã xin (FILE_GET) -> gắn vào ĐÚNG bong bóng có sẵn, không tạo bong bóng mới
+        if (p.Data.GetValueOrDefault("targetType") == FileKinds.TargetDownload)
+        {
+            OnDownloadStart(p);
+            return;
+        }
+
         string fileId = p.Data.GetValueOrDefault("fileId", "");
         string name = p.Data.GetValueOrDefault("name", "file");
         string kind = p.Data.GetValueOrDefault("kind", FileKinds.File);
@@ -381,7 +598,9 @@ public partial class ChatViewModel : ObservableObject
 
     private void OnReceiveCompleted(FileResultInfo r)
     {
-        if (!_fileMessages.TryGetValue(r.FileId, out var msg) || msg.IsMine) return;
+        if (!_fileMessages.TryGetValue(r.FileId, out var msg)) return;
+        if (msg.IsMine && !_downloadIds.Contains(r.FileId)) return;   // file mình gửi: chờ FILE_RESULT của server
+        _downloadIds.Remove(r.FileId);
 
         msg.IsTransferring = false;
         if (r.Ok)
@@ -409,11 +628,15 @@ public partial class ChatViewModel : ObservableObject
             return;
         }
 
+        // Đã báo lỗi rồi thì giữ câu lỗi ĐẦU TIÊN (lỗi sau thường chỉ là hệ quả, vd. "FILE_END của file chưa FILE_START")
+        if (!msg.IsTransferring && msg.Status.StartsWith("Lỗi")) return;
+
         msg.IsTransferring = false;
         if (msg.IsMine)
         {
             msg.Progress = ok ? 100 : msg.Progress;
-            msg.Status = ok ? "Đã gửi" : "Lỗi: " + message;
+            // Bản 1.4: gửi xong thì bỏ chữ "Đã gửi" (ảnh / thẻ file hiện gọn như Zalo, huy hiệu SHA-256 đã đủ báo thành công)
+            msg.Status = ok ? "" : "Lỗi: " + message;
             msg.IsVerified = ok;            // server đã so SHA-256 khớp mới trả ok
         }
         else if (!ok)
@@ -437,7 +660,11 @@ public partial class ChatViewModel : ObservableObject
     private async Task PickAndSendAsync(string title, string filter)
     {
         if (SelectedRoom is not { IsJoined: true } room) return;
-
+        if (room.IsBot)
+        {
+            ShowNotice("Trợ lý ảo TLUBot không nhận file.");
+            return;
+        }
 
         var dlg = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter };
         if (dlg.ShowDialog() != true) return;
@@ -470,7 +697,7 @@ public partial class ChatViewModel : ObservableObject
             IsTransferring = true,
             Status = "Đang gửi..."
         };
-        if (isImage) msg.SavedPath = path;   // xem trước ảnh ngay bằng file gốc
+        msg.SavedPath = path;   // ảnh: xem trước ngay; file: bấm để mở, và để chuyển tiếp được
         AddToRoom(room, msg);
 
         var progress = new Progress<int>(pct => msg.Progress = pct);
@@ -521,7 +748,7 @@ public partial class ChatViewModel : ObservableObject
         byte[] bytes;
         try
         {
-            bytes = AvatarStore.MakeAvatarPng(dlg.FileName);   // cắt vuông, thu nhỏ 128x128
+            bytes = AvatarStore.MakeAvatarJpeg(dlg.FileName);  // cắt vuông, thu về 512x512 JPEG
         }
         catch
         {
@@ -560,7 +787,10 @@ public partial class ChatViewModel : ObservableObject
     // Thư viện tự gọi khi MessageText đổi
     partial void OnMessageTextChanged(string value)
     {
-        if (SelectedRoom is not { IsPrivate: true } chat) return;
+        UpdateMentionSuggestions(value);   // bản 1.3: gõ "@" trong phòng -> gợi ý tên
+
+        // Chat với TLUBot: không cần báo "đang nhập"
+        if (SelectedRoom is not { IsPrivate: true } chat || chat.IsBot) return;
 
         if (value.Length == 0)
         {
@@ -598,6 +828,7 @@ public partial class ChatViewModel : ObservableObject
             return;
         }
         CurrentMessages = GetMessages(value.Key);
+        if (IsChatSearchOpen) RunChatSearch();   // bản 1.4: đang mở ô tìm thì tìm lại trong cuộc trò chuyện mới
         value.UnreadCount = 0;
         OnPropertyChanged(nameof(PrivateUnreadTotal));
         OnPropertyChanged(nameof(HasPrivateUnread));
@@ -607,12 +838,56 @@ public partial class ChatViewModel : ObservableObject
         if (!value.IsPrivate && !value.IsJoined)
             _ = SafeSendAsync("JOIN_ROOM", new() { ["room"] = value.Name });
 
-        // Mở cuộc trò chuyện riêng lần đầu -> tải tin cũ
+        // Mở cuộc trò chuyện riêng: TLUBot hiện lời chào + câu hỏi gợi ý, người thật thì tải tin cũ
         if (value.IsPrivate)
-            RequestPrivateHistory(value.Name);
+        {
+            if (value.IsBot) ShowBotGreeting(value);
+            else RequestPrivateHistory(value.Name);
+        }
+
+        // Bản 1.3: phòng đã vào -> xin danh sách thành viên (để gợi ý @ và biết mình có phải quản trị)
+        ReplyingTo = null;
+        IsMembersOpen = false;
+        IsMentionOpen = false;
+        RoomMembers.Clear();
+        IsRoomAdmin = false;
+        if (!value.IsPrivate && value.IsJoined)
+            _ = SafeSendAsync(PacketTypes.GetRoomMembers, new() { ["room"] = value.Name });
     }
 
-    partial void OnSearchTextChanged(string value) => RoomsView.Refresh();
+    partial void OnSearchTextChanged(string value)
+    {
+        RoomsView.Refresh();   // lọc danh sách theo tên như cũ
+
+        // Bản 1.3: từ 2 ký tự trở lên thì tìm thêm theo NỘI DUNG tin nhắn trên server
+        // Bản 1.4: gõ "@" + tên -> tìm NGƯỜI DÙNG (kể cả người đang offline) để nhắn riêng
+        _searchTimer.Stop();
+        if (IsUserSearch)
+        {
+            SearchResults.Clear();
+            HasSearchResults = false;
+        }
+        else
+        {
+            UserResults.Clear();
+            HasUserResults = false;
+        }
+
+        if (value.Trim().Length >= 2) _searchTimer.Start();
+        else
+        {
+            SearchResults.Clear();
+            HasSearchResults = false;
+            UserResults.Clear();
+            HasUserResults = false;
+        }
+    }
+
+    // Ô tìm kiếm bắt đầu bằng "@" -> đang tìm người
+    private bool IsUserSearch => SearchText.TrimStart().StartsWith('@');
+
+    // Phần chữ dùng để lọc danh sách bên trái (bỏ dấu @ ở đầu)
+    private string SearchName => SearchText.Trim().TrimStart('@');
 
     // ================== CÁC NÚT BẤM ==================
     [RelayCommand]
@@ -622,12 +897,24 @@ public partial class ChatViewModel : ObservableObject
         if (text.Length == 0 || SelectedRoom is not { IsJoined: true } room) return;
 
         MessageText = "";   // cũng tự báo "ngừng nhập" (OnMessageTextChanged)
+        IsMentionOpen = false;
+
+        // Bản 1.3: đang trả lời một tin -> gửi kèm "replyTo"
+        var data = new Dictionary<string, string> { ["content"] = text };
+        if (ReplyingTo is { HasServerId: true } reply) data["replyTo"] = reply.MsgId;
+        ReplyingTo = null;
 
         // Không tự thêm tin vào khung chat: server gửi lại cho cả người gửi
         if (room.IsPrivate)
-            await SafeSendAsync("PRIVATE_MSG", new() { ["to"] = room.Name, ["content"] = text });
+        {
+            data["to"] = room.Name;
+            await SafeSendAsync("PRIVATE_MSG", data);
+        }
         else
-            await SafeSendAsync("SEND_MSG", new() { ["room"] = room.Name, ["content"] = text });
+        {
+            data["room"] = room.Name;
+            await SafeSendAsync("SEND_MSG", data);
+        }
     }
 
     [RelayCommand]
@@ -702,6 +989,7 @@ public partial class ChatViewModel : ObservableObject
         foreach (var h in items)
         {
             if (existing.Contains(h.MsgId)) continue;   // tin này đã nhận trực tiếp rồi
+            if (_hidden.IsHidden(h.MsgId)) continue;    // bản 1.3: tin đã "xóa ở phía tôi"
             list.Insert(index++, ToChatMessage(room, h));
         }
 
@@ -721,7 +1009,7 @@ public partial class ChatViewModel : ObservableObject
     private ChatMessage ToChatMessage(RoomItem room, HistoryDto h)
     {
         bool isFile = h.Kind == FileKinds.File || h.Kind == FileKinds.Image;
-        return new ChatMessage
+        var msg = new ChatMessage
         {
             Room = room.Key,
             MsgId = h.MsgId,
@@ -732,13 +1020,745 @@ public partial class ChatViewModel : ObservableObject
             Kind = isFile ? h.Kind : "text",
             FileName = h.FileName ?? "",
             FileSize = h.FileSize,
-            // File cũ nằm trên server, máy này chưa có bản sao để mở
-            Status = isFile ? "File cũ, đang lưu trên server" : ""
+            // File cũ nằm trên server, máy này chưa có bản sao: bấm vào để tải về (bản 1.4)
+            Status = isFile ? "Bấm để tải về từ server" : "",
+            // Bản 1.3
+            IsRecalled = h.Kind == "recalled",
+            ReplyTo = h.ReplyTo ?? "",
+            ReplyFrom = h.ReplyFrom ?? "",
+            ReplyText = h.ReplyText ?? "",
+            IsForwarded = h.Forwarded,
+            MentionsMe = !IsMe(h.From) && !room.IsPrivate && IsMentioningMe(h.Content)
         };
+        msg.SetReactions(h.Reactions, UserName);
+
+        // Bản 1.4: ảnh nhỏ thì tự tải từ server để hiện luôn (giống Zalo), file thì chờ người dùng bấm
+        if (h.Kind == FileKinds.Image && h.FileSize <= AutoDownloadImageBytes)
+            RequestFile(msg);
+        return msg;
+    }
+
+    // ================== BẢN 1.3: XỬ LÝ GÓI MỚI ==================
+
+    // Tìm mọi bong bóng có msgId này (trong tất cả phòng / chat riêng đã tải)
+    private IEnumerable<(string Key, ChatMessage Msg)> FindMessages(string msgId) =>
+        _messages.SelectMany(kv => kv.Value.Where(m => m.MsgId == msgId).Select(m => (kv.Key, m))).ToList();
+
+    private void OnMessageRecalled(string msgId)
+    {
+        foreach (var (key, msg) in FindMessages(msgId))
+        {
+            msg.IsRecalled = true;
+            msg.Content = "Tin nhắn đã được thu hồi";
+            msg.SetReactions(null, UserName);
+
+            // Tin vừa thu hồi là tin cuối -> sửa dòng phụ ở cột trái
+            var list = GetMessages(key);
+            var room = Rooms.FirstOrDefault(r => r.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (room != null && list.Count > 0 && list[^1] == msg)
+                room.LastMessage = "Tin nhắn đã được thu hồi";
+        }
+        if (ReplyingTo?.MsgId == msgId) ReplyingTo = null;
+    }
+
+    private void OnReactions(string msgId, string json)
+    {
+        Dictionary<string, List<string>>? map;
+        try { map = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(json); }
+        catch (JsonException) { return; }
+
+        foreach (var (_, msg) in FindMessages(msgId))
+            msg.SetReactions(map, UserName);
+    }
+
+    private void OnSearchResult(string query, string json)
+    {
+        if (!query.Equals(SearchText.Trim(), StringComparison.OrdinalIgnoreCase)) return;   // kết quả cũ, bỏ qua
+
+        List<SearchDto>? items;
+        try { items = JsonSerializer.Deserialize<List<SearchDto>>(json, WebJson); }
+        catch (JsonException) { return; }
+
+        SearchResults.Clear();
+        foreach (var r in items ?? new())
+            if (!_hidden.IsHidden(r.MsgId))
+                SearchResults.Add(new SearchResultItem
+                {
+                    MsgId = r.MsgId, From = r.From, Content = r.Content, Time = r.Time, Room = r.Room, Peer = r.Peer
+                });
+        HasSearchResults = SearchResults.Count > 0;
+    }
+
+    private void OnRoomMembers(string roomName, string json, bool meAdmin)
+    {
+        List<MemberDto>? items;
+        try { items = JsonSerializer.Deserialize<List<MemberDto>>(json, WebJson); }
+        catch (JsonException) { return; }
+        items ??= new();
+
+        _roomMemberNames[roomName] = items.Select(m => m.Username).ToList();   // để gợi ý @
+
+        if (SelectedRoom is not { IsPrivate: false } room ||
+            !room.Name.Equals(roomName, StringComparison.OrdinalIgnoreCase)) return;
+
+        IsRoomAdmin = meAdmin;
+        RoomMembers.Clear();
+        foreach (var m in items)
+            RoomMembers.Add(new MemberItem
+            {
+                Username = m.Username,
+                IsAdmin = m.IsAdmin,
+                IsOnline = m.Online,
+                CanKick = meAdmin && !m.IsAdmin && !IsMe(m.Username)
+            });
+    }
+
+    // Bị quản trị mời khỏi phòng: xử lý giống như tự rời phòng
+    private void OnKicked(string roomName, string by)
+    {
+        var room = GetOrAddRoom(roomName);
+        room.IsJoined = false;
+        room.UnreadCount = 0;
+        room.LastMessage = "";
+        room.LastTime = "";
+        GetMessages(room.Key).Clear();
+        _historyLoaded.Remove(room.Key);
+        IsMembersOpen = false;
+        if (SelectedRoom == room)
+            SelectedRoom = Rooms.FirstOrDefault(r => !r.IsPrivate && r.IsJoined);
+        ShowNotice($"Bạn đã bị {by} mời khỏi phòng {room.Name}.");
+        _ = SafeSendAsync("ROOM_LIST");
+    }
+
+    private void OnLastSeenList(string json)
+    {
+        Dictionary<string, string>? map;
+        try { map = JsonSerializer.Deserialize<Dictionary<string, string>>(json); }
+        catch (JsonException) { return; }
+
+        foreach (var (name, value) in map ?? new())
+        {
+            if (!DateTime.TryParse(value, null, System.Globalization.DateTimeStyles.RoundtripKind, out var t)) continue;
+            _lastSeen[name] = t;
+            var chat = Rooms.FirstOrDefault(r => r.IsPrivate && r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (chat != null) chat.LastSeen = t;
+        }
+    }
+
+    // ================== BẢN 1.3: NHẮC TÊN (@) ==================
+
+    // Tin có "@tên của mình" không (không phân biệt hoa thường, "@ha" không khớp "@hanguyen")
+    private bool IsMentioningMe(string content) =>
+        Regex.IsMatch(content, "@" + Regex.Escape(UserName) + @"(?![\p{L}\p{N}_])", RegexOptions.IgnoreCase);
+
+    // Gõ "@ab" ở cuối ô nhập (trong phòng) -> hiện danh sách thành viên có tên bắt đầu bằng "ab"
+    private void UpdateMentionSuggestions(string text)
+    {
+        var match = MentionTail.Match(text);
+        if (SelectedRoom is not { IsPrivate: false } room || !match.Success)
+        {
+            IsMentionOpen = false;
+            return;
+        }
+
+        string query = match.Groups[1].Value;
+        IEnumerable<string> names = _roomMemberNames.TryGetValue(room.Name, out var members)
+            ? members
+            : Rooms.Where(r => r.IsPrivate).Select(r => r.Name);   // chưa có danh sách thành viên thì gợi ý danh bạ
+
+        MentionSuggestions.Clear();
+        foreach (string n in names.Where(n => !IsMe(n) && n.StartsWith(query, StringComparison.OrdinalIgnoreCase)).Take(8))
+            MentionSuggestions.Add(n);
+        IsMentionOpen = MentionSuggestions.Count > 0;
+    }
+
+    // Chọn một tên trong gợi ý: thay "@ab" thành "@tên " rồi đưa con trỏ về cuối
+    [RelayCommand]
+    private void PickMention(string name)
+    {
+        var match = MentionTail.Match(MessageText);
+        if (!match.Success) return;
+        MessageText = MessageText[..match.Groups[1].Index] + name + " ";
+        IsMentionOpen = false;
+        FocusInputRequested?.Invoke();
+    }
+
+    // ================== BẢN 1.3: THAO TÁC TRÊN TIN NHẮN ==================
+    // ChatMessage báo lên qua sự kiện ActionRequested (menu chuột phải, thanh cảm xúc)
+    private void OnMessageAction(ChatMessage msg, string action, string? arg)
+    {
+        switch (action)
+        {
+            case "reply":
+                ReplyingTo = msg;
+                FocusInputRequested?.Invoke();
+                break;
+
+            case "react":
+                if (msg.HasServerId && !string.IsNullOrEmpty(arg))
+                    _ = SafeSendAsync(PacketTypes.React, new() { ["msgId"] = msg.MsgId, ["emoji"] = arg });
+                break;
+
+            case "forward":
+                ForwardTargets.Clear();
+                foreach (var r in Rooms.Where(r => r.IsJoined && !r.IsBot)) ForwardTargets.Add(r);
+                ForwardingMessage = msg;
+                break;
+
+            case "copy":
+                try { Clipboard.SetText(msg.Kind == "text" ? msg.Content : msg.FileName); }
+                catch { ShowNotice("Không sao chép được."); }
+                break;
+
+            case "recall":
+                if (MessageBox.Show("Thu hồi tin nhắn này với mọi người?", "TLUChat",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    _ = SafeSendAsync(PacketTypes.RecallMsg, new() { ["msgId"] = msg.MsgId });
+                break;
+
+            case "pin":
+                if (msg.HasServerId)
+                    _ = SafeSendAsync(PacketTypes.PinMsg, new() { ["msgId"] = msg.MsgId, ["pin"] = "true" });
+                break;
+
+            case "download":
+                RequestFile(msg);
+                break;
+
+            case "delete":
+                if (MessageBox.Show("Xóa tin nhắn này ở phía bạn? Người khác vẫn thấy tin.", "TLUChat",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) break;
+                _hidden.Hide(msg.MsgId);
+                GetMessages(msg.Room).Remove(msg);
+                if (ReplyingTo == msg) ReplyingTo = null;
+                break;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelReply() => ReplyingTo = null;
+
+    [RelayCommand]
+    private void CancelForward() => ForwardingMessage = null;
+
+    // Chuyển tiếp: tin chữ -> gửi lại nội dung kèm "forwarded"; file/ảnh -> gửi lại file trên máy
+    [RelayCommand]
+    private async Task ForwardToAsync(RoomItem? target)
+    {
+        var msg = ForwardingMessage;
+        ForwardingMessage = null;
+        if (msg == null || target == null) return;
+
+        if (msg.Kind == FileKinds.File || msg.Kind == FileKinds.Image)
+        {
+            if (!string.IsNullOrEmpty(msg.SavedPath) && File.Exists(msg.SavedPath))
+                await SendFileAsync(msg.SavedPath, target);
+            else
+                ShowNotice("File này chưa có trên máy bạn nên không chuyển tiếp được.");
+            return;
+        }
+
+        var data = new Dictionary<string, string> { ["content"] = msg.Content, ["forwarded"] = "true" };
+        if (target.IsPrivate)
+        {
+            data["to"] = target.Name;
+            await SafeSendAsync("PRIVATE_MSG", data);
+        }
+        else
+        {
+            data["room"] = target.Name;
+            await SafeSendAsync("SEND_MSG", data);
+        }
+        ShowNotice($"Đã chuyển tiếp tới {target.Name}.");
+    }
+
+    // ================== BẢN 1.3: TÌM KIẾM, THÀNH VIÊN ==================
+
+    // Bấm một kết quả tìm kiếm -> mở đúng phòng / chat riêng chứa tin đó
+    [RelayCommand]
+    private void OpenSearchResult(SearchResultItem? r)
+    {
+        if (r == null) return;
+        if (r.Room.Length > 0)
+        {
+            ShowPeople = false;
+            SelectedRoom = GetOrAddRoom(r.Room);
+        }
+        else
+        {
+            ShowPeople = true;
+            SelectedRoom = GetOrAddUser(r.Peer);
+        }
+        SearchText = "";
+    }
+
+    [RelayCommand]
+    private void OpenMembers()
+    {
+        if (SelectedRoom is not { IsPrivate: false, IsJoined: true } room) return;
+        _ = SafeSendAsync(PacketTypes.GetRoomMembers, new() { ["room"] = room.Name });
+        IsMembersOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task KickMemberAsync(MemberItem? m)
+    {
+        if (m == null || SelectedRoom is not { IsPrivate: false } room) return;
+        if (MessageBox.Show($"Xóa {m.Username} khỏi phòng {room.Name}?", "TLUChat",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await SafeSendAsync(PacketTypes.KickMember, new() { ["room"] = room.Name, ["username"] = m.Username });
+    }
+
+    // ================== BẢN 1.3: THÔNG BÁO TIN MỚI ==================
+    private void Notify(RoomItem room, ChatMessage msg)
+    {
+        if (msg.IsMine || msg.IsSystem) return;
+        if (!NotificationsEnabled && !msg.MentionsMe) return;   // tắt thông báo: vẫn báo khi bị @nhắc tên
+        if (room == SelectedRoom && IsWindowActive) return;   // đang đọc đúng cuộc trò chuyện này rồi
+
+        ToastTitle = msg.MentionsMe ? $"{msg.From} đã nhắc đến bạn trong {room.Name}"
+                   : room.IsPrivate ? msg.From
+                   : $"{msg.From} · {room.Name}";
+        ToastText = msg.Content;
+        _toastRoom = room;
+        IsToastVisible = true;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+
+        NotificationRequested?.Invoke();   // cửa sổ đang ẩn/thu nhỏ -> nháy taskbar + phát tiếng
+    }
+
+    [RelayCommand]
+    private void OpenToast()
+    {
+        IsToastVisible = false;
+        if (_toastRoom == null) return;
+        ShowPeople = _toastRoom.IsInPeopleTab;
+        SelectedRoom = _toastRoom;
+    }
+
+    // ================== BẢN 1.3: SÁNG / TỐI, ẢNH ĐẠI DIỆN PHÓNG TO ==================
+    partial void OnIsDarkModeChanged(bool value) => SaveUiSettings();
+    partial void OnNotificationsEnabledChanged(bool value) => SaveUiSettings();
+
+    private void SaveUiSettings()
+    {
+        var s = SettingsService.Load();
+        s.DarkMode = IsDarkMode;
+        s.Notifications = NotificationsEnabled;
+        try { SettingsService.Save(s); } catch { /* không lưu được thì thôi */ }
+    }
+
+    [RelayCommand]
+    private void ToggleDarkMode() => IsDarkMode = !IsDarkMode;
+
+    // Bấm vào ảnh đại diện -> mở lớp phủ xem ảnh to, lăn chuột để phóng to / thu nhỏ
+    [RelayCommand]
+    private void ShowAvatar(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return;
+        IsSettingsOpen = false;
+        ZoomName = name;
+        // Bản 1.4: đang ở phòng và bấm ảnh ở header -> xem ảnh nhóm (khóa "#tên phòng")
+        ZoomAvatar = SelectedRoom is { IsPrivate: false } r && r.Name == name
+            ? AvatarStore.For(r.AvatarKey)
+            : AvatarStore.For(name);
+        ZoomScale = 1;
+        OnPropertyChanged(nameof(ZoomInitials));
+        OnPropertyChanged(nameof(ZoomColor));
+        IsAvatarZoomOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseAvatarZoom() => IsAvatarZoomOpen = false;
+
+    [RelayCommand]
+    private void ZoomIn() => ZoomScale = Math.Min(4, ZoomScale + 0.25);
+
+    [RelayCommand]
+    private void ZoomOut() => ZoomScale = Math.Max(0.5, ZoomScale - 0.25);
+
+    // Phím Esc: đóng các lớp phủ đang mở
+    public void CloseOverlays()
+    {
+        IsAvatarZoomOpen = false;
+        ForwardingMessage = null;
+        IsMembersOpen = false;
+        IsMentionOpen = false;
+        ReplyingTo = null;
+        SupportPage = "";                         // bản 1.4
+        if (IsChatSearchOpen) CloseChatSearch();
+    }
+
+    // ================== BẢN 1.4: TIN OFFLINE, TÌM @TÊN, GHIM, ẢNH NHÓM, TẢI FILE CŨ ==================
+
+    // PEER_LIST: những người đã từng nhắn riêng -> hiện lại ở tab "Mọi người" dù họ đang offline
+    private void OnPeerList(string json)
+    {
+        List<string>? names;
+        try { names = JsonSerializer.Deserialize<List<string>>(json); }
+        catch (JsonException) { return; }
+        foreach (string n in names ?? new())
+            if (!IsMe(n) && !IsBotName(n)) GetOrAddUser(n);
+    }
+
+    // OFFLINE_MSGS: tin người khác gửi lúc mình offline, server giữ hộ và gửi bù khi mình vào lại
+    private void OnOfflineMessages(string json)
+    {
+        List<HistoryDto>? items;
+        try { items = JsonSerializer.Deserialize<List<HistoryDto>>(json, HistoryJson); }
+        catch (JsonException) { return; }
+        if (items == null || items.Count == 0) return;
+
+        int added = 0;
+        foreach (var h in items)
+        {
+            if (IsMe(h.From) || _hidden.IsHidden(h.MsgId)) continue;
+            var chat = GetOrAddUser(h.From);
+            if (GetMessages(chat.Key).Any(m => m.MsgId == h.MsgId)) continue;
+            AddToRoom(chat, ToChatMessage(chat, h));
+            added++;
+        }
+        if (added > 0) ShowNotice($"Bạn có {added} tin nhắn mới nhận được trong lúc offline.");
+    }
+
+    // DELIVERED: tin mình gửi lúc người kia offline giờ đã tới nơi -> bỏ dòng "chờ người nhận online"
+    private void OnDelivered(string json)
+    {
+        List<string>? ids;
+        try { ids = JsonSerializer.Deserialize<List<string>>(json); }
+        catch (JsonException) { return; }
+        foreach (string id in ids ?? new())
+            foreach (var (_, msg) in FindMessages(id))
+                if (msg.Status == PendingText) msg.Status = "";
+    }
+
+    private void OnUserResult(string query, string json)
+    {
+        if (!query.Equals(SearchText.Trim(), StringComparison.OrdinalIgnoreCase)) return;   // kết quả cũ
+
+        List<UserDto>? items;
+        try { items = JsonSerializer.Deserialize<List<UserDto>>(json, WebJson); }
+        catch (JsonException) { return; }
+
+        UserResults.Clear();
+        foreach (var u in items ?? new())
+            UserResults.Add(new UserResultItem { Username = u.Username, DisplayName = u.DisplayName, IsOnline = u.Online });
+        HasUserResults = UserResults.Count > 0;
+    }
+
+    // Bấm một người tìm được -> mở chat riêng với người đó (offline vẫn nhắn được, server giữ hộ)
+    [RelayCommand]
+    private void OpenUserResult(UserResultItem? u)
+    {
+        if (u == null) return;
+        var chat = GetOrAddUser(u.Username);
+        if (u.IsOnline) chat.IsOnline = true;
+        SearchText = "";
+        ShowPeople = true;
+        SelectedRoom = chat;
+    }
+
+    // PINNED: có tin mới được ghim / bỏ ghim trong một cuộc trò chuyện
+    private void OnPinned(Packet p)
+    {
+        RoomItem target;
+        string roomName = p.Data.GetValueOrDefault("room", "");
+        if (roomName.Length > 0) target = GetOrAddRoom(roomName);
+        else
+        {
+            string a = p.Data.GetValueOrDefault("userA", ""), b = p.Data.GetValueOrDefault("userB", "");
+            string peer = IsMe(a) ? b : a;
+            if (peer.Length == 0) return;
+            target = GetOrAddUser(peer);
+        }
+
+        string msgId = p.Data.GetValueOrDefault("msgId", "");
+        SetPin(target, msgId.Length == 0 ? null
+            : new PinDto(msgId, p.Data.GetValueOrDefault("from", ""), p.Data.GetValueOrDefault("content", ""),
+                         p.Data.GetValueOrDefault("by", "")));
+    }
+
+    private static PinDto? ParsePin(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<PinDto>(json, WebJson); }
+        catch (JsonException) { return null; }
+    }
+
+    private static void SetPin(RoomItem room, PinDto? pin)
+    {
+        room.PinnedText = pin == null ? "" : $"{pin.From}: {pin.Content}";
+        room.PinnedMsgId = pin?.MsgId ?? "";
+    }
+
+    [RelayCommand]
+    private async Task UnpinAsync()
+    {
+        if (SelectedRoom is not { HasPin: true } room) return;
+        await SafeSendAsync(PacketTypes.PinMsg, new() { ["msgId"] = room.PinnedMsgId, ["pin"] = "false" });
+    }
+
+    // Bấm thanh ghim -> cuộn tới tin đó (nếu tin nằm trong 50 tin đã tải)
+    [RelayCommand]
+    private void GoToPinned()
+    {
+        if (SelectedRoom is not { HasPin: true } room) return;
+        var msg = GetMessages(room.Key).FirstOrDefault(m => m.MsgId == room.PinnedMsgId);
+        if (msg != null) ScrollToMessageRequested?.Invoke(msg);
+        else ShowNotice("Tin đã ghim nằm trong lịch sử cũ, chưa tải lên khung chat.");
+    }
+
+    // Đổi ảnh nhóm: giống đổi ảnh đại diện, nhưng gửi SET_ROOM_AVATAR kèm tên phòng
+    [RelayCommand]
+    private async Task ChangeRoomAvatarAsync()
+    {
+        if (SelectedRoom is not { IsPrivate: false, IsJoined: true } room) return;
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"Chọn ảnh nhóm cho phòng {room.Name}",
+            Filter = "Ảnh|*.png;*.jpg;*.jpeg;*.bmp;*.gif"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        byte[] bytes;
+        try { bytes = AvatarStore.MakeAvatarJpeg(dlg.FileName); }
+        catch
+        {
+            ShowNotice("Không đọc được ảnh này, hãy chọn ảnh khác.");
+            return;
+        }
+        if (bytes.Length > ProtocolLimits.MaxAvatarBytes)
+        {
+            ShowNotice("Ảnh nhóm quá lớn, hãy chọn ảnh khác.");
+            return;
+        }
+
+        AvatarStore.Set(room.AvatarKey, bytes);   // hiện ngay trên máy mình
+        await SafeSendAsync(PacketTypes.SetRoomAvatar, new()
+        {
+            ["room"] = room.Name,
+            ["image"] = Convert.ToBase64String(bytes)
+        });
+    }
+
+    // Xin server gửi lại file / ảnh cũ (FILE_GET). Server trả về bằng chuỗi FILE_START/CHUNK/END như file mới.
+    private void RequestFile(ChatMessage msg)
+    {
+        if (!msg.CanDownload || !_requestedFiles.Add(msg.MsgId)) return;
+        msg.Status = msg.Kind == FileKinds.Image ? "Đang tải ảnh..." : "Đang tải về...";
+        _ = SafeSendAsync(PacketTypes.FileGet, new() { ["msgId"] = msg.MsgId });
+    }
+
+    private void OnDownloadStart(Packet p)
+    {
+        string fileId = p.Data.GetValueOrDefault("fileId", "");
+        string msgId = p.Data.GetValueOrDefault("msgId", "");
+        var msg = FindMessages(msgId).Select(x => x.Msg).FirstOrDefault();
+        _requestedFiles.Remove(msgId);   // lỗi giữa chừng thì bấm lại được
+        if (msg == null || fileId.Length == 0) return;   // bong bóng đã bị xóa: bỏ qua (các chunk sau tự bị bỏ)
+
+        msg.FileId = fileId;
+        msg.Progress = 0;
+        msg.IsTransferring = true;
+        msg.Status = "Đang tải từ server...";
+        _fileMessages[fileId] = msg;
+        _downloadIds.Add(fileId);
+        _receiver.HandleStart(p);   // nhận + kiểm tra SHA-256 y như file mới
+    }
+
+    // ================== BẢN 1.4 (đợt 3): NGÔN NGỮ, HỖ TRỢ, TÌM TIN TRONG CUỘC TRÒ CHUYỆN ==================
+
+    // ----- Ngôn ngữ: Tiếng Việt / English (lưu vào settings.json, lần sau mở app vẫn giữ) -----
+    public bool IsVietnamese => LanguageService.Current == "vi";
+    public bool IsEnglish => LanguageService.Current == "en";
+
+    [RelayCommand]
+    private void SetLanguage(string? code)
+    {
+        LanguageService.Apply(code);
+        var s = SettingsService.Load();
+        s.Language = LanguageService.Current;
+        try { SettingsService.Save(s); } catch { /* không lưu được thì thôi */ }
+
+        OnPropertyChanged(nameof(IsVietnamese));
+        OnPropertyChanged(nameof(IsEnglish));
+        OnPropertyChanged(nameof(SupportTitle));
+        OnPropertyChanged(nameof(SupportBody));
+        foreach (var r in Rooms) r.RefreshTime();   // vẽ lại "Đang hoạt động", "5 phút"... bằng ngôn ngữ mới
+        UpdateChatSearchStatus();
+    }
+
+    // ----- Hỗ trợ: Thông tin phiên bản / Liên hệ / Phím tắt (giống menu Hỗ trợ của Zalo) -----
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSupportOpen), nameof(SupportTitle), nameof(SupportBody))]
+    private string supportPage = "";   // "" = đóng, "about", "contact", "shortcuts"
+
+    public bool IsSupportOpen => SupportPage.Length > 0;
+
+    public string SupportTitle => SupportPage switch
+    {
+        "about" => LanguageService.T("About", "Thông tin phiên bản"),
+        "contact" => LanguageService.T("Contact", "Liên hệ"),
+        "shortcuts" => LanguageService.T("Shortcuts", "Phím tắt"),
+        _ => ""
+    };
+
+    public string SupportBody => SupportPage switch
+    {
+        "about" => LanguageService.T("AboutBody"),
+        "contact" => LanguageService.T("ContactBody"),
+        "shortcuts" => LanguageService.T("ShortcutsBody"),
+        _ => ""
+    };
+
+    [RelayCommand]
+    private void OpenSupport(string? page)
+    {
+        IsSettingsOpen = false;
+        SupportPage = page ?? "";
+    }
+
+    [RelayCommand]
+    private void CloseSupport() => SupportPage = "";
+
+    // Thoát hẳn ứng dụng (App.OnExit tự ngắt kết nối với server)
+    [RelayCommand]
+    private void ExitApp() => System.Windows.Application.Current.Shutdown();
+
+    // ----- Tìm tin trong cuộc trò chuyện đang mở (Ctrl+F, giống Zalo) -----
+    // Tìm trên các tin ĐÃ TẢI của cuộc trò chuyện (50 tin gần nhất + tin mới). Muốn tìm toàn bộ lịch sử
+    // thì dùng ô tìm kiếm bên trái (gói SEARCH_MSG tìm trên server).
+    [ObservableProperty] private bool isChatSearchOpen;
+    [ObservableProperty] private string chatSearchText = "";
+    [ObservableProperty] private string chatSearchStatus = "";   // "2/5" hoặc "Không có kết quả"
+
+    private List<ChatMessage> _chatHits = new();
+    private int _chatHitIndex = -1;
+
+    public event Action? ChatSearchFocusRequested;   // cửa sổ đặt con trỏ vào ô tìm
+
+    [RelayCommand]
+    private void OpenChatSearch()
+    {
+        if (SelectedRoom == null) return;
+        IsChatSearchOpen = true;
+        ChatSearchFocusRequested?.Invoke();
+        if (ChatSearchText.Length > 0) RunChatSearch();
+    }
+
+    [RelayCommand]
+    private void CloseChatSearch()
+    {
+        IsChatSearchOpen = false;
+        ClearChatHits();
+        ChatSearchText = "";
+        ChatSearchStatus = "";
+    }
+
+    partial void OnChatSearchTextChanged(string value) => RunChatSearch();
+
+    private void RunChatSearch()
+    {
+        ClearChatHits();
+        string q = ChatSearchText.Trim();
+        if (q.Length > 0 && SelectedRoom != null)
+        {
+            _chatHits = CurrentMessages
+                .Where(m => !m.IsSystem && !m.IsRecalled &&
+                            (m.Content.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                             m.FileName.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            foreach (var m in _chatHits) m.IsSearchHit = true;
+            _chatHitIndex = _chatHits.Count - 1;   // bắt đầu từ tin MỚI NHẤT, Enter để lùi về tin cũ hơn
+        }
+        ShowCurrentHit();
+    }
+
+    [RelayCommand]
+    private void ChatSearchPrev()   // tin cũ hơn (đi lên)
+    {
+        if (_chatHits.Count == 0) return;
+        _chatHitIndex = (_chatHitIndex - 1 + _chatHits.Count) % _chatHits.Count;
+        ShowCurrentHit();
+    }
+
+    [RelayCommand]
+    private void ChatSearchNext()   // tin mới hơn (đi xuống)
+    {
+        if (_chatHits.Count == 0) return;
+        _chatHitIndex = (_chatHitIndex + 1) % _chatHits.Count;
+        ShowCurrentHit();
+    }
+
+    private void ShowCurrentHit()
+    {
+        foreach (var m in _chatHits) m.IsCurrentHit = false;
+        if (_chatHitIndex >= 0 && _chatHitIndex < _chatHits.Count)
+        {
+            var hit = _chatHits[_chatHitIndex];
+            hit.IsCurrentHit = true;
+            ScrollToMessageRequested?.Invoke(hit);
+        }
+        UpdateChatSearchStatus();
+    }
+
+    private void UpdateChatSearchStatus() =>
+        ChatSearchStatus = _chatHits.Count > 0
+            ? $"{_chatHitIndex + 1}/{_chatHits.Count}"
+            : ChatSearchText.Trim().Length > 0 ? LanguageService.T("NoResult", "Không có kết quả") : "";
+
+    private void ClearChatHits()
+    {
+        foreach (var m in _chatHits)
+        {
+            m.IsSearchHit = false;
+            m.IsCurrentHit = false;
+        }
+        _chatHits = new();
+        _chatHitIndex = -1;
     }
 
     // ================== HÀM PHỤ ==================
     private bool IsMe(string name) => name.Equals(UserName, StringComparison.OrdinalIgnoreCase);
+
+    // ================== TRỢ LÝ ẢO TLUCHAT (TLUBot) ==================
+    private static bool IsBotName(string name) =>
+        name.Equals(BotInfo.Username, StringComparison.OrdinalIgnoreCase);
+
+    // Lời chào chỉ hiện trên máy này (không gửi server), chỉ khi chưa có tin nào
+    private void ShowBotGreeting(RoomItem chat)
+    {
+        var list = GetMessages(chat.Key);
+        if (list.Count > 0) return;
+
+        list.Add(new ChatMessage
+        {
+            Room = chat.Key,
+            From = BotInfo.Username,
+            Content = "Xin chào! Tôi là Trợ lý ảo TLUBot. Bạn hãy chọn một câu hỏi bên dưới hoặc tự gõ câu hỏi nhé.",
+            Time = DateTime.Now.ToString("HH:mm"),
+            Suggestions = BotInfo.Questions
+        });
+        MessagesChanged?.Invoke();
+    }
+
+    // Đọc khóa "suggestions" (chuỗi JSON mảng) trong PRIVATE_MSG của bot
+    private static string[] ParseSuggestions(Packet p)
+    {
+        if (!p.Data.TryGetValue("suggestions", out var json) || string.IsNullOrWhiteSpace(json))
+            return Array.Empty<string>();
+        try { return JsonSerializer.Deserialize<string[]>(json) ?? Array.Empty<string>(); }
+        catch (JsonException) { return Array.Empty<string>(); }
+    }
+
+    // Bấm một nút câu hỏi gợi ý = gửi câu đó cho bot như một tin riêng
+    [RelayCommand]
+    private async Task SendSuggestionAsync(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        await SafeSendAsync("PRIVATE_MSG", new() { ["to"] = BotInfo.Username, ["content"] = text });
+    }
 
     // Tìm hoặc tạo PHÒNG theo tên
     private RoomItem GetOrAddRoom(string name)
@@ -761,6 +1781,7 @@ public partial class ChatViewModel : ObservableObject
         if (chat == null)
         {
             chat = new RoomItem(username, isPrivate: true);
+            if (_lastSeen.TryGetValue(username, out var seen)) chat.LastSeen = seen;   // bản 1.3
             Rooms.Add(chat);
         }
         return chat;

@@ -5,7 +5,8 @@
         Title="TLUChat" Width="1280" Height="800" MinWidth="1040" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI, Segoe UI Emoji"
-        Background="White">
+        Background="{DynamicResource DsSurface}"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
@@ -26,13 +27,17 @@
         <SolidColorBrush x:Key="DsBubbleIn" Color="#E8ECF2"/>     <!-- bong bóng người khác: xám nhạt -->
         <SolidColorBrush x:Key="DsChatBg" Color="#F8FAFC"/>       <!-- nền khung tin nhắn -->
         <SolidColorBrush x:Key="DsOnline" Color="#22C55E"/>       <!-- chấm online -->
+        <!-- Bản 1.3: nền chính (trắng / tối). Mọi màu Ds* dùng DynamicResource để đổi được lúc đang chạy
+             (ChatWindow.xaml.cs -> ApplyTheme thay giá trị các màu này khi bật/tắt chế độ tối) -->
+        <SolidColorBrush x:Key="DsSurface" Color="#FFFFFF"/>
 
         <!-- Ô nhập không viền (đặt bên trong một Border bo tròn) -->
         <Style x:Key="BareTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Foreground" Value="{StaticResource DsText}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DsText}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource DsText}"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Template">
@@ -60,7 +65,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource DsPrimarySoft}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsPrimarySoft}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
@@ -79,12 +84,12 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{StaticResource DsPrimary}" CornerRadius="22">
+                        <Border x:Name="Bd" Background="{DynamicResource DsPrimary}" CornerRadius="22">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource DsPrimaryDark}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsPrimaryDark}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
@@ -97,7 +102,7 @@
 
         <!-- Nút chữ (Đăng xuất, Rời phòng) -->
         <Style x:Key="TextButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource DsPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DsPrimary}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -110,12 +115,83 @@
             </Setter>
         </Style>
 
+        <!-- Bản 1.3: nút "trơn" (không viền, không nền) để bọc ảnh đại diện, kết quả tìm kiếm... -->
+        <Style x:Key="PlainButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Bản 1.3: nút tròn nhỏ 26px trên thanh thao tác khi rê chuột vào tin nhắn -->
+        <Style x:Key="MiniButton" TargetType="Button">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource DsSub}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="13">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Bản 1.3: biểu tượng giống Zalo — dấu ngoặc kép (trả lời) và mũi tên cong (chuyển tiếp) -->
+        <Geometry x:Key="IconQuote">M6,17H9L11,13V7H5V13H8M14,17H17L19,13V7H13V13H16Z</Geometry>
+        <Geometry x:Key="IconForward">M21,11L14,4V8C7,9 4,14 3,19C5.5,15.5 9,13.9 14,13.9V18L21,11Z</Geometry>
+
+        <!-- Nút tròn nền xám 30px (giống nút trả lời / chuyển tiếp của Zalo) -->
+        <Style x:Key="RoundIconButton" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{DynamicResource DsInput}" CornerRadius="15"
+                                BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsSelected}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Tab "Phòng" / "Mọi người" -->
         <Style x:Key="TabRadio" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource DsSub}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DsSub}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -125,8 +201,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource DsPrimary}"/>
-                                <Setter Property="Foreground" Value="{StaticResource DsPrimary}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource DsPrimary}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource DsPrimary}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -201,10 +277,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource DsHover}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsHover}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource DsSelected}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsSelected}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -236,9 +312,21 @@
                             <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
                         </Ellipse.Fill>
                     </Ellipse>
-                    <Ellipse Width="12" Height="12" Fill="{StaticResource DsOnline}" Stroke="White" StrokeThickness="2"
+                    <!-- TLUBot: ảnh robot -->
+                    <Ellipse Visibility="{Binding IsBot, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="/Assets/tlubot.png" Stretch="UniformToFill"/>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse Width="12" Height="12" Fill="{DynamicResource DsOnline}" Stroke="White" StrokeThickness="2"
                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1"
                              Visibility="{Binding IsOnline, Converter={StaticResource BoolToVis}}"/>
+                    <!-- Bản 1.3: offline thì hiện nhãn nhỏ "5 phút" (offline bao lâu), giống Messenger -->
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-2"
+                            CornerRadius="7" Padding="4,0" Background="#DCFCE7" BorderBrush="White" BorderThickness="1.5"
+                            Visibility="{Binding HasLastSeenShort, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding LastSeenShort}" FontSize="9" FontWeight="SemiBold" Foreground="#15803D"/>
+                    </Border>
                 </Grid>
 
                 <!-- Tên + giờ (cùng dòng), dòng phụ bên dưới -->
@@ -249,17 +337,17 @@
                     </Grid.RowDefinitions>
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding LastTime}" FontSize="12" Margin="8,0,0,0"
-                                   VerticalAlignment="Bottom" Foreground="{StaticResource DsSub}"/>
-                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
-                                   Foreground="{StaticResource DsText}" TextTrimming="CharacterEllipsis"/>
+                                   VerticalAlignment="Bottom" Foreground="{DynamicResource DsSub}"/>
+                        <TextBlock Text="{Binding DisplayName}" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource DsText}" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                     <emoji:TextBlock Grid.Row="1" Text="{Binding Subtitle}" FontSize="13" Margin="0,2,0,0"
-                               Foreground="{StaticResource DsSub}" TextTrimming="CharacterEllipsis"/>
+                               Foreground="{DynamicResource DsSub}" TextTrimming="CharacterEllipsis"/>
                 </Grid>
 
                 <!-- Số tin chưa đọc -->
                 <Border Grid.Column="2" Margin="8,0,0,0" MinWidth="20" Height="20" Padding="6,0" CornerRadius="10"
-                        VerticalAlignment="Center" Background="{StaticResource DsAccent}"
+                        VerticalAlignment="Center" Background="{DynamicResource DsAccent}"
                         Visibility="{Binding HasUnread, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding UnreadCount}" Foreground="White" FontSize="11" FontWeight="Bold"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -269,33 +357,92 @@
 
         <!-- ===== Một tin nhắn: chữ / file / ảnh; của người khác / của mình / hệ thống ===== -->
         <DataTemplate x:Key="MessageTemplate">
-            <Grid Margin="0,6">
+            <Grid x:Name="Root" Margin="0,6" Background="Transparent">
                 <!-- Tin hệ thống: chữ nhỏ ở giữa -->
                 <TextBlock x:Name="SystemText" Text="{Binding Content}" Visibility="Collapsed"
                            HorizontalAlignment="Center" FontSize="12" Margin="0,4"
-                           Foreground="{StaticResource DsMuted}"/>
+                           Foreground="{DynamicResource DsMuted}"/>
 
-                <!-- Tin thường: [ảnh đại diện 30] [tên / bong bóng / giờ] -->
+                <!-- Tin thường: [ảnh đại diện 30] [tên / bong bóng / cảm xúc / giờ] -->
                 <StackPanel x:Name="NormalPanel" Orientation="Horizontal" HorizontalAlignment="Left">
-                    <Border x:Name="Avatar" Width="30" Height="30" CornerRadius="15" VerticalAlignment="Bottom"
-                            Margin="0,0,8,18" Background="{Binding AvatarColor}">
-                        <Grid>
-                            <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="11" FontWeight="Bold"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Ellipse Visibility="{Binding Avatar.HasImage, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
-                        <Ellipse.Fill>
-                            <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
-                        </Ellipse.Fill>
-                    </Ellipse>
-                        </Grid>
-                    </Border>
+                    <!-- Bản 1.3: bấm vào ảnh đại diện -> xem phóng to -->
+                    <Button x:Name="Avatar" Style="{StaticResource PlainButton}" VerticalAlignment="Bottom" Margin="0,0,8,18"
+                            Command="{Binding DataContext.ShowAvatarCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding From}" ToolTip="{DynamicResource S.ViewAvatar}">
+                        <Border Width="30" Height="30" CornerRadius="15" Background="{Binding AvatarColor}">
+                            <Grid>
+                                <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="11" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Ellipse Visibility="{Binding Avatar.HasImage, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                    <Ellipse.Fill>
+                                        <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                                <!-- TLUBot: ảnh robot -->
+                                <Ellipse Visibility="{Binding IsBot, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                    <Ellipse.Fill>
+                                        <ImageBrush ImageSource="/Assets/tlubot.png" Stretch="UniformToFill"/>
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                            </Grid>
+                        </Border>
+                    </Button>
                     <StackPanel>
-                        <TextBlock x:Name="SenderText" Text="{Binding From}" FontSize="12" Margin="4,0,0,3"
-                                   Foreground="{StaticResource DsMuted}"/>
+                        <TextBlock x:Name="SenderText" Text="{Binding DisplayFrom}" FontSize="12" Margin="4,0,0,3"
+                                   Foreground="{DynamicResource DsMuted}"/>
+
+                        <!-- Bản 1.3: nhãn "Đã chuyển tiếp" -->
+                        <TextBlock x:Name="ForwardedText" Text="{DynamicResource S.ForwardedTag}" FontSize="11" FontStyle="Italic"
+                                   Margin="4,0,4,3" Foreground="{DynamicResource DsMuted}"
+                                   Visibility="{Binding IsForwarded, Converter={StaticResource BoolToVis}}"/>
+
+                        <!-- Bản 1.3: khối trích dẫn tin được trả lời -->
+                        <Border x:Name="QuoteBlock" HorizontalAlignment="Left" MaxWidth="420" Margin="0,0,0,4"
+                                Padding="10,6" CornerRadius="10" Background="{DynamicResource DsInput}"
+                                BorderBrush="{DynamicResource DsPrimary}" BorderThickness="3,0,0,0"
+                                Visibility="{Binding HasReply, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ReplyHeader}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource DsSub}"/>
+                                <emoji:TextBlock Text="{Binding ReplyText}" FontSize="12" Margin="0,2,0,0"
+                                                 TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DsMuted}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Hàng: [thanh thao tác trái] [bong bóng] [thanh thao tác phải] (thanh chỉ hiện khi rê chuột) -->
+                        <StackPanel x:Name="BubbleRow" Orientation="Horizontal" HorizontalAlignment="Left">
+                        <StackPanel x:Name="ActionLeft" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="0,0,6,0" Visibility="Collapsed">
+                            <Button Style="{StaticResource RoundIconButton}" Command="{Binding ReplyCommand}" ToolTip="{DynamicResource S.Reply}">
+                                <Path Data="{StaticResource IconQuote}" Fill="{DynamicResource DsSub}" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <Button Style="{StaticResource RoundIconButton}" Command="{Binding ForwardCommand}" ToolTip="{DynamicResource S.Forward}">
+                                <Path Data="{StaticResource IconForward}" Fill="{DynamicResource DsSub}" Width="15" Height="15" Stretch="Uniform"/>
+                            </Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="👍"><emoji:TextBlock Text="👍" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="❤️"><emoji:TextBlock Text="❤️" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😆"><emoji:TextBlock Text="😆" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😮"><emoji:TextBlock Text="😮" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😢"><emoji:TextBlock Text="😢" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😡"><emoji:TextBlock Text="😡" FontSize="14"/></Button>
+                        </StackPanel>
 
                         <!-- Bong bóng: bo 16,16,16,4 (người khác) / 16,16,4,16 (mình) -->
-                        <Border x:Name="Bubble" Background="{StaticResource DsBubbleIn}"
+                        <Border x:Name="Bubble" Background="{DynamicResource DsBubbleIn}" BorderThickness="0"
                                 CornerRadius="16,16,16,4" Padding="14,10" MaxWidth="520" HorizontalAlignment="Left">
+                            <!-- Bản 1.3: chuột phải vào bong bóng -> menu thao tác (DataContext là chính tin nhắn) -->
+                            <Border.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{DynamicResource S.MenuReply}" Command="{Binding ReplyCommand}"/>
+                                    <MenuItem Header="{DynamicResource S.MenuForward}" Command="{Binding ForwardCommand}"/>
+                                    <MenuItem Header="{DynamicResource S.MenuCopy}" Command="{Binding CopyCommand}"/>
+                                    <MenuItem Header="{DynamicResource S.MenuPin}" Command="{Binding PinCommand}"/>
+                                    <MenuItem Header="{DynamicResource S.MenuDownload}" Command="{Binding DownloadCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="{DynamicResource S.MenuRecall}" Command="{Binding RecallCommand}"/>
+                                    <MenuItem Header="{DynamicResource S.MenuDeleteMine}" Command="{Binding DeleteForMeCommand}"/>
+                                </ContextMenu>
+                            </Border.ContextMenu>
                             <!-- Bấm vào bong bóng file/ảnh -> mở file -->
                             <Border.InputBindings>
                                 <MouseBinding Gesture="LeftClick" Command="{Binding OpenCommand}"/>
@@ -304,7 +451,7 @@
                                 <!-- 1) Tin chữ -->
                                 <!-- emoji:TextBlock (thư viện Emoji.Wpf) vẽ emoji CÓ MÀU, TextBlock thường chỉ ra đen trắng -->
                                 <emoji:TextBlock x:Name="BubbleText" Text="{Binding Content}" TextWrapping="Wrap"
-                                           FontSize="14" LineHeight="20" Foreground="{StaticResource DsText}"/>
+                                           FontSize="14" LineHeight="20" Foreground="{DynamicResource DsText}"/>
 
                                 <!-- 2) Thẻ file: [ô icon 40] [tên / dung lượng / thanh tiến trình] -->
                                 <Grid x:Name="FilePanel" Visibility="Collapsed" MinWidth="220">
@@ -312,19 +459,19 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="FileIcon" Width="40" Height="40" CornerRadius="9" Background="White"
+                                    <Border x:Name="FileIcon" Width="40" Height="40" CornerRadius="9" Background="{DynamicResource DsSurface}"
                                             VerticalAlignment="Top">
                                         <Path x:Name="FileIconPath" Width="20" Height="20" Stretch="Uniform"
-                                              Stroke="{StaticResource DsPrimary}" StrokeThickness="2"
+                                              Stroke="{DynamicResource DsPrimary}" StrokeThickness="2"
                                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               Data="M14,2 L6,2 A2,2 0 0 0 4,4 L4,20 A2,2 0 0 0 6,22 L18,22 A2,2 0 0 0 20,20 L20,8 Z M14,2 L14,8 L20,8"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
                                         <TextBlock x:Name="FileNameText" Text="{Binding FileName}" FontSize="13"
                                                    FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis"
-                                                   Foreground="{StaticResource DsText}"/>
+                                                   Foreground="{DynamicResource DsText}"/>
                                         <TextBlock x:Name="FileSizeText" Text="{Binding FileSizeText}" FontSize="12"
-                                                   Margin="0,2,0,0" Foreground="{StaticResource DsSub}"/>
+                                                   Margin="0,2,0,0" Foreground="{DynamicResource DsSub}"/>
                                     </StackPanel>
                                 </Grid>
 
@@ -339,25 +486,99 @@
                                 <!-- Thanh tiến trình mảnh 4px + trạng thái -->
                                 <ProgressBar x:Name="Bar" Value="{Binding Progress}" Maximum="100" Height="4"
                                              Margin="0,7,0,0" BorderThickness="0" Background="#DCDFE6"
-                                             Foreground="{StaticResource DsPrimary}"
+                                             Foreground="{DynamicResource DsPrimary}"
                                              Visibility="{Binding IsTransferring, Converter={StaticResource BoolToVis}}"/>
                                 <TextBlock x:Name="StatusText" Text="{Binding Status}" FontSize="12" Margin="0,4,0,0"
-                                           TextWrapping="Wrap" Foreground="{StaticResource DsSub}"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource DsSub}"
                                            Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}"/>
 
                                 <!-- Huy hiệu: file đã kiểm tra mã SHA-256 khớp -->
-                                <Border Margin="0,6,0,0" Padding="7,2" CornerRadius="8" HorizontalAlignment="Left"
+                                <Border x:Name="VerifiedBadge" Margin="0,6,0,0" Padding="7,2" CornerRadius="8" HorizontalAlignment="Left"
                                         Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1"
-                                        ToolTip="Mã SHA-256 của file khớp với file gốc: file không bị lỗi khi truyền"
+                                        ToolTip="{DynamicResource S.ShaTip}"
                                         Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="✔ SHA-256 đã xác thực" FontSize="11" FontWeight="SemiBold"
+                                    <TextBlock Text="{DynamicResource S.ShaOk}" FontSize="11" FontWeight="SemiBold"
                                                Foreground="#166534"/>
                                 </Border>
                             </StackPanel>
                         </Border>
 
+                        <StackPanel x:Name="ActionRight" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="6,0,0,0" Visibility="Collapsed">
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="👍"><emoji:TextBlock Text="👍" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="❤️"><emoji:TextBlock Text="❤️" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😆"><emoji:TextBlock Text="😆" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😮"><emoji:TextBlock Text="😮" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😢"><emoji:TextBlock Text="😢" FontSize="14"/></Button>
+                            <Button Style="{StaticResource MiniButton}" Command="{Binding ReactCommand}" CommandParameter="😡"><emoji:TextBlock Text="😡" FontSize="14"/></Button>
+                            <Button Style="{StaticResource RoundIconButton}" Command="{Binding ReplyCommand}" ToolTip="{DynamicResource S.Reply}">
+                                <Path Data="{StaticResource IconQuote}" Fill="{DynamicResource DsSub}" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <Button Style="{StaticResource RoundIconButton}" Command="{Binding ForwardCommand}" ToolTip="{DynamicResource S.Forward}">
+                                <Path Data="{StaticResource IconForward}" Fill="{DynamicResource DsSub}" Width="15" Height="15" Stretch="Uniform"/>
+                            </Button>
+                        </StackPanel>
+                        </StackPanel>
+
+                        <!-- Bản 1.3: các "viên" cảm xúc dưới bong bóng (bấm để thả / bỏ cùng cảm xúc) -->
+                        <ItemsControl x:Name="ReactionsBar" ItemsSource="{Binding ReactionChips}" HorizontalAlignment="Left"
+                                      Margin="4,3,4,0"
+                                      Visibility="{Binding HasReactions, Converter={StaticResource BoolToVis}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PlainButton}" Margin="0,0,4,0" ToolTip="{Binding Users}"
+                                            Command="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding Emoji}">
+                                        <Border x:Name="Chip" CornerRadius="10" Padding="7,1" BorderThickness="1"
+                                                Background="{DynamicResource DsSurface}" BorderBrush="{DynamicResource DsBorder}">
+                                            <emoji:TextBlock Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource DsText}"/>
+                                        </Border>
+                                    </Button>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsMine}" Value="True">
+                                            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource DsPrimary}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
                         <TextBlock x:Name="TimeText" Text="{Binding Time}" FontSize="11" Margin="4,3,0,0"
-                                   Foreground="{StaticResource DsMuted}"/>
+                                   Foreground="{DynamicResource DsMuted}"/>
+
+                        <!-- TLUBot: các câu hỏi gợi ý (chỉ tin mới nhất của bot có), bấm = gửi câu đó cho bot -->
+                        <ItemsControl ItemsSource="{Binding Suggestions}" Margin="4,8,0,0" MaxWidth="460"
+                                      HorizontalAlignment="Left"
+                                      Visibility="{Binding HasSuggestions, Converter={StaticResource BoolToVis}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="0,0,0,6" Cursor="Hand" HorizontalAlignment="Left"
+                                            Command="{Binding DataContext.SendSuggestionCommand,
+                                                      RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" BorderBrush="{DynamicResource DsPrimary}" BorderThickness="1"
+                                                        CornerRadius="12" Background="{DynamicResource DsSurface}" Padding="12,6">
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13"
+                                                               Foreground="{DynamicResource DsPrimary}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsPrimarySoft}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </StackPanel>
             </Grid>
@@ -389,7 +610,7 @@
                     <Setter TargetName="NormalPanel" Property="HorizontalAlignment" Value="Right"/>
                     <Setter TargetName="Avatar" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="SenderText" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Bubble" Property="Background" Value="{StaticResource DsPrimary}"/>
+                    <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource DsPrimary}"/>
                     <Setter TargetName="Bubble" Property="CornerRadius" Value="16,16,4,16"/>
                     <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right"/>
                     <Setter TargetName="BubbleText" Property="Foreground" Value="White"/>
@@ -402,6 +623,10 @@
                     <Setter TargetName="Bar" Property="Foreground" Value="White"/>
                     <Setter TargetName="TimeText" Property="HorizontalAlignment" Value="Right"/>
                     <Setter TargetName="TimeText" Property="Margin" Value="0,3,4,0"/>
+                    <Setter TargetName="BubbleRow" Property="HorizontalAlignment" Value="Right"/>
+                    <Setter TargetName="QuoteBlock" Property="HorizontalAlignment" Value="Right"/>
+                    <Setter TargetName="ForwardedText" Property="HorizontalAlignment" Value="Right"/>
+                    <Setter TargetName="ReactionsBar" Property="HorizontalAlignment" Value="Right"/>
                 </DataTrigger>
                 <!-- Đã có ảnh: ẩn thẻ file, hiện ảnh, bỏ nền bong bóng -->
                 <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
@@ -409,9 +634,9 @@
                     <Setter TargetName="ImageView" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="Bubble" Property="Background" Value="Transparent"/>
                     <Setter TargetName="Bubble" Property="Padding" Value="0"/>
-                    <Setter TargetName="StatusText" Property="Foreground" Value="{StaticResource DsSub}"/>
+                    <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource DsSub}"/>
                     <Setter TargetName="Bar" Property="Background" Value="#DCDFE6"/>
-                    <Setter TargetName="Bar" Property="Foreground" Value="{StaticResource DsPrimary}"/>
+                    <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource DsPrimary}"/>
                 </DataTrigger>
                 <!-- Ảnh của mình: góc nhọn bên phải -->
                 <MultiDataTrigger>
@@ -421,6 +646,58 @@
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="ImageView" Property="CornerRadius" Value="16,16,4,16"/>
                 </MultiDataTrigger>
+
+                <!-- ===== Bản 1.3 ===== -->
+                <!-- Rê chuột vào tin: hiện thanh thao tác (tin người khác: bên phải; tin của mình: bên trái) -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsMouseOver, ElementName=Root}" Value="True"/>
+                        <Condition Binding="{Binding IsMine}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="ActionRight" Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsMouseOver, ElementName=Root}" Value="True"/>
+                        <Condition Binding="{Binding IsMine}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="ActionLeft" Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <!-- Tin nhắc đến mình: viền đỏ đô -->
+                <DataTrigger Binding="{Binding MentionsMe}" Value="True">
+                    <Setter TargetName="Bubble" Property="BorderBrush" Value="{DynamicResource DsAccent}"/>
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="2"/>
+                </DataTrigger>
+                <!-- Tin đã thu hồi: chữ nghiêng màu xám, bỏ nền, ẩn file/ảnh. Đặt CUỐI để đè các trigger trên. -->
+                <DataTrigger Binding="{Binding IsRecalled}" Value="True">
+                    <Setter TargetName="BubbleText" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="BubbleText" Property="FontStyle" Value="Italic"/>
+                    <Setter TargetName="BubbleText" Property="Foreground" Value="{DynamicResource DsMuted}"/>
+                    <Setter TargetName="FilePanel" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="ImageView" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="StatusText" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="VerifiedBadge" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="ReactionsBar" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Bubble" Property="Background" Value="Transparent"/>
+                    <Setter TargetName="Bubble" Property="BorderBrush" Value="{DynamicResource DsBorder}"/>
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="1"/>
+                    <Setter TargetName="Bubble" Property="Padding" Value="14,10"/>
+                </DataTrigger>
+
+                <!-- Bản 1.4: tìm trong cuộc trò chuyện: tin khớp viền vàng, tin đang xem viền đậm + phát sáng -->
+                <DataTrigger Binding="{Binding IsSearchHit}" Value="True">
+                    <Setter TargetName="Bubble" Property="BorderBrush" Value="#FCD34D"/>
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="2"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCurrentHit}" Value="True">
+                    <Setter TargetName="Bubble" Property="BorderBrush" Value="#F59E0B"/>
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="3"/>
+                    <Setter TargetName="Bubble" Property="Effect">
+                        <Setter.Value>
+                            <DropShadowEffect Color="#F59E0B" BlurRadius="16" ShadowDepth="0" Opacity="0.8"/>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
     </Window.Resources>
@@ -433,11 +710,12 @@
         </Grid.ColumnDefinitions>
 
         <!-- ===================== CỘT 1: THANH MENU DỌC MÀU XANH TLU ===================== -->
-        <Border Grid.Column="0" Background="{StaticResource DsNav}">
+        <Border Grid.Column="0" Background="{DynamicResource DsNav}">
             <DockPanel Margin="0,16,0,16">
                 <!-- Logo TLU trên cùng -->
-                <Image DockPanel.Dock="Top" Source="/Assets/tlu-logo.png" Width="40" Height="52" Stretch="Uniform"
-                       RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,0,22" ToolTip="Đại học Thủy Lợi"/>
+                <!-- Bản 1.4: logo cao 56, nằm ngang hàng ô tìm kiếm ở cột 2 (tâm logo = tâm ô tìm kiếm, cách mép trên 34px) -->
+                <Image DockPanel.Dock="Top" Source="/Assets/tlu-logo.png" Width="60" Height="56" Stretch="Uniform"
+                       RenderOptions.BitmapScalingMode="HighQuality" Margin="0,-10,0,18" ToolTip="{DynamicResource S.School}"/>
 
                 <!-- Ảnh đại diện của mình (dưới cùng): bấm vào mở Cài đặt -->
                 <Button DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" Command="{Binding OpenSettingsCommand}"
@@ -453,25 +731,25 @@
                                 <ImageBrush ImageSource="{Binding UserAvatar.Image}" Stretch="UniformToFill"/>
                             </Ellipse.Fill>
                         </Ellipse>
-                        <Ellipse Width="12" Height="12" Fill="{StaticResource DsOnline}" Stroke="{StaticResource DsNav}"
+                        <Ellipse Width="12" Height="12" Fill="{DynamicResource DsOnline}" Stroke="{DynamicResource DsNav}"
                                  StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
                     </Grid>
                 </Button>
 
                 <!-- Chat (phòng) / Danh bạ (mọi người) -->
                 <StackPanel HorizontalAlignment="Center">
-                    <RadioButton GroupName="Nav" Style="{StaticResource NavRadio}" ToolTip="Chat nhóm"
+                    <RadioButton GroupName="Nav" Style="{StaticResource NavRadio}" ToolTip="{DynamicResource S.NavChatTip}"
                                  IsChecked="{Binding ShowRooms, Mode=TwoWay}">
                         <StackPanel>
                             <Path Width="20" Height="20" Stretch="Uniform" StrokeThickness="2" StrokeLineJoin="Round"
                                   HorizontalAlignment="Center"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
                                   Data="M21,12 A8,8 0 0 1 9.4,19.1 L4,20.5 L5.4,15.9 A8,8 0 1 1 21,12 Z"/>
-                            <TextBlock Text="Chat" FontSize="11" Margin="0,3,0,0" HorizontalAlignment="Center"
+                            <TextBlock Text="{DynamicResource S.NavChat}" FontSize="11" Margin="0,3,0,0" HorizontalAlignment="Center"
                                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
-                    <RadioButton GroupName="Nav" Style="{StaticResource NavRadio}" ToolTip="Danh bạ (chat riêng)"
+                    <RadioButton GroupName="Nav" Style="{StaticResource NavRadio}" ToolTip="{DynamicResource S.NavPeopleTip}"
                                  IsChecked="{Binding ShowPeople, Mode=TwoWay}">
                         <Grid Width="60" Height="56">
                             <StackPanel VerticalAlignment="Center">
@@ -480,13 +758,13 @@
                                   HorizontalAlignment="Center"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
                                   Data="M17,21 L17,19 A4,4 0 0 0 13,15 L5,15 A4,4 0 0 0 1,19 L1,21 M9,3 A4,4 0 1 1 8.99,3 Z M23,21 L23,19 A4,4 0 0 0 20,15.13 M16,3.13 A4,4 0 0 1 16,10.88"/>
-                            <TextBlock Text="Danh bạ" FontSize="11" Margin="0,3,0,0" HorizontalAlignment="Center"
+                            <TextBlock Text="{DynamicResource S.NavPeople}" FontSize="11" Margin="0,3,0,0" HorizontalAlignment="Center"
                                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                             </StackPanel>
                             <!-- Số tin riêng chưa đọc -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,2,0"
                                     MinWidth="18" Height="18" Padding="5,0" CornerRadius="9"
-                                    Background="{StaticResource DsAccent}" BorderBrush="{StaticResource DsNav}" BorderThickness="1.5"
+                                    Background="{DynamicResource DsAccent}" BorderBrush="{DynamicResource DsNav}" BorderThickness="1.5"
                                     Visibility="{Binding HasPrivateUnread, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="{Binding PrivateUnreadTotal}" Foreground="White" FontSize="10"
                                            FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -496,13 +774,13 @@
 
                     <!-- Cài đặt: mở bảng nhỏ (đổi ảnh đại diện, đăng xuất) -->
                     <Button x:Name="SettingsButton" Style="{StaticResource NavButton}" Width="60" Height="56" Margin="0,4"
-                            Command="{Binding OpenSettingsCommand}" ToolTip="Cài đặt">
+                            Command="{Binding OpenSettingsCommand}" ToolTip="{DynamicResource S.Settings}">
                         <StackPanel>
                             <Path Width="20" Height="20" Stretch="Uniform" Stroke="#B3FFFFFF" StrokeThickness="2"
                                   StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                   HorizontalAlignment="Center"
                                   Data="M12,9 A3,3 0 1 1 11.99,9 Z M19.4,15 A1.65,1.65 0 0 0 19.73,16.82 L19.79,16.88 A2,2 0 1 1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0 0 15.08,19.32 A1.65,1.65 0 0 0 14.08,20.83 L14.08,21 A2,2 0 1 1 10.08,21 L10.08,20.91 A1.65,1.65 0 0 0 9,19.4 A1.65,1.65 0 0 0 7.18,19.73 L7.12,19.79 A2,2 0 1 1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0 0 4.68,15.08 A1.65,1.65 0 0 0 3.17,14.08 L3,14.08 A2,2 0 1 1 3,10.08 L3.09,10.08 A1.65,1.65 0 0 0 4.6,9 A1.65,1.65 0 0 0 4.27,7.18 L4.21,7.12 A2,2 0 1 1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0 0 8.92,4.68 L9,4.68 A1.65,1.65 0 0 0 10,3.17 L10,3 A2,2 0 1 1 14,3 L14,3.09 A1.65,1.65 0 0 0 15,4.6 A1.65,1.65 0 0 0 16.82,4.27 L16.88,4.21 A2,2 0 1 1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0 0 19.32,8.92 L19.32,9 A1.65,1.65 0 0 0 20.83,10 L21,10 A2,2 0 1 1 21,14 L20.91,14 A1.65,1.65 0 0 0 19.4,15 Z"/>
-                            <TextBlock Text="Cài đặt" FontSize="11" Margin="0,3,0,0" Foreground="#B3FFFFFF"
+                            <TextBlock Text="{DynamicResource S.Settings}" FontSize="11" Margin="0,3,0,0" Foreground="#B3FFFFFF"
                                        HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Button>
@@ -511,16 +789,19 @@
                     <Popup IsOpen="{Binding IsSettingsOpen, Mode=TwoWay}" StaysOpen="False"
                            PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Right"
                            HorizontalOffset="10" AllowsTransparency="True">
-                        <Border Background="White" CornerRadius="14" Padding="18" Margin="8" Width="250"
-                                BorderBrush="{StaticResource DsBorder}" BorderThickness="1">
+                        <Border Background="{DynamicResource DsSurface}" CornerRadius="14" Padding="18" Margin="8" Width="260"
+                                BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
                             <Border.Effect>
                                 <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.18"/>
                             </Border.Effect>
                             <StackPanel>
-                                <TextBlock Text="Cài đặt" FontSize="16" FontWeight="Bold" Foreground="{StaticResource DsText}"/>
+                                <TextBlock Text="{DynamicResource S.Settings}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsText}"/>
 
-                                <!-- Ảnh đại diện lớn + tên -->
-                                <Grid Width="72" Height="72" Margin="0,14,0,8" HorizontalAlignment="Center">
+                                <!-- Ảnh đại diện lớn + tên (bản 1.3: bấm vào để xem phóng to) -->
+                                <Button Style="{StaticResource PlainButton}" HorizontalAlignment="Center" Margin="0,14,0,8"
+                                        Command="{Binding ShowAvatarCommand}" CommandParameter="{Binding UserName}"
+                                        ToolTip="{DynamicResource S.ViewAvatar}">
+                                <Grid Width="72" Height="72">
                                     <Border CornerRadius="36" Background="{Binding UserColor}">
                                         <TextBlock Text="{Binding UserInitials}" Foreground="White" FontSize="24"
                                                    FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -531,16 +812,55 @@
                                         </Ellipse.Fill>
                                     </Ellipse>
                                 </Grid>
+                                </Button>
                                 <TextBlock Text="{Binding UserName}" FontSize="15" FontWeight="SemiBold"
-                                           HorizontalAlignment="Center" Foreground="{StaticResource DsText}"/>
-                                <TextBlock Text="Đang hoạt động" FontSize="12" HorizontalAlignment="Center"
-                                           Foreground="{StaticResource DsOnline}" Margin="0,2,0,14"/>
+                                           HorizontalAlignment="Center" Foreground="{DynamicResource DsText}"/>
+                                <TextBlock Text="{DynamicResource S.Online}" FontSize="12" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource DsOnline}" Margin="0,2,0,14"/>
 
-                                <Button Content="Đổi ảnh đại diện" Command="{Binding ChangeAvatarCommand}"
+                                <Button Content="{DynamicResource S.ChangeAvatar}" Command="{Binding ChangeAvatarCommand}"
                                         Style="{StaticResource PrimaryButton}" Height="38" FontSize="14"/>
-                                <Button Content="Đăng xuất" Command="{Binding LogoutCommand}" Margin="0,10,0,0"
-                                        Style="{StaticResource TextButton}" Foreground="{StaticResource DsAccent}"
-                                        HorizontalAlignment="Center"/>
+
+                                <!-- Bản 1.3: chế độ tối, thông báo -->
+                                <CheckBox Content="{DynamicResource S.DarkMode}" IsChecked="{Binding IsDarkMode}" Margin="0,14,0,0"
+                                          FontSize="14" Foreground="{DynamicResource DsText}" VerticalContentAlignment="Center"/>
+                                <CheckBox Content="{DynamicResource S.Notify}" IsChecked="{Binding NotificationsEnabled}"
+                                          Margin="0,8,0,0" FontSize="14" Foreground="{DynamicResource DsText}"
+                                          VerticalContentAlignment="Center"/>
+                                <!-- Bản 1.4: NGÔN NGỮ (Tiếng Việt / English) -->
+                                <Border Height="1" Background="{DynamicResource DsBorder}" Margin="0,14,0,10"/>
+                                <TextBlock Text="{DynamicResource S.Language}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource DsSub}" Margin="0,0,0,6"/>
+                                <UniformGrid Columns="2">
+                                    <RadioButton GroupName="Lang" Content="{DynamicResource S.LangVi}" FontSize="14"
+                                                 Foreground="{DynamicResource DsText}" VerticalContentAlignment="Center"
+                                                 IsChecked="{Binding IsVietnamese, Mode=OneWay}"
+                                                 Command="{Binding SetLanguageCommand}" CommandParameter="vi"/>
+                                    <RadioButton GroupName="Lang" Content="{DynamicResource S.LangEn}" FontSize="14"
+                                                 Foreground="{DynamicResource DsText}" VerticalContentAlignment="Center"
+                                                 IsChecked="{Binding IsEnglish, Mode=OneWay}"
+                                                 Command="{Binding SetLanguageCommand}" CommandParameter="en"/>
+                                </UniformGrid>
+
+                                <!-- Bản 1.4: HỖ TRỢ (giống menu Hỗ trợ của Zalo) -->
+                                <Border Height="1" Background="{DynamicResource DsBorder}" Margin="0,12,0,8"/>
+                                <TextBlock Text="{DynamicResource S.Support}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource DsSub}" Margin="0,0,0,2"/>
+                                <Button Content="{DynamicResource S.About}" Style="{StaticResource TextButton}" HorizontalAlignment="Left"
+                                        Margin="0,4,0,0" Command="{Binding OpenSupportCommand}" CommandParameter="about"/>
+                                <Button Content="{DynamicResource S.Contact}" Style="{StaticResource TextButton}" HorizontalAlignment="Left"
+                                        Margin="0,6,0,0" Command="{Binding OpenSupportCommand}" CommandParameter="contact"/>
+                                <Button Content="{DynamicResource S.Shortcuts}" Style="{StaticResource TextButton}" HorizontalAlignment="Left"
+                                        Margin="0,6,0,0" Command="{Binding OpenSupportCommand}" CommandParameter="shortcuts"/>
+
+                                <Border Height="1" Background="{DynamicResource DsBorder}" Margin="0,12,0,8"/>
+                                <Grid>
+                                    <Button Content="{DynamicResource S.Logout}" Command="{Binding LogoutCommand}"
+                                            Style="{StaticResource TextButton}" Foreground="{DynamicResource DsAccent}"
+                                            HorizontalAlignment="Left"/>
+                                    <Button Content="{DynamicResource S.Exit}" Command="{Binding ExitAppCommand}"
+                                            Style="{StaticResource TextButton}" HorizontalAlignment="Right"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
                     </Popup>
@@ -549,7 +869,7 @@
         </Border>
 
         <!-- ===================== CỘT 2: DANH SÁCH HỘI THOẠI ===================== -->
-        <Border Grid.Column="1" Background="White" BorderBrush="{StaticResource DsBorder}" BorderThickness="0,0,1,0">
+        <Border Grid.Column="1" Background="{DynamicResource DsSurface}" BorderBrush="{DynamicResource DsBorder}" BorderThickness="0,0,1,0">
             <DockPanel>
 
                 <!-- Ô tìm kiếm + nút tạo phòng -->
@@ -559,19 +879,19 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <!-- Ô tìm kiếm: nền xám nhạt, bo 10 -->
-                    <Border Height="40" Padding="12,0" Background="{StaticResource DsInput}" CornerRadius="10">
+                    <Border Height="40" Padding="12,0" Background="{DynamicResource DsInput}" CornerRadius="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource DsSub}" StrokeThickness="2"
+                            <Path Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource DsSub}" StrokeThickness="2"
                                   VerticalAlignment="Center" Data="M11,4 A7,7 0 1 1 10.99,4 Z M21,21 L16.65,16.65"/>
                             <TextBox Grid.Column="1" Margin="9,0,0,0" Style="{StaticResource BareTextBox}"
                                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
-                            <TextBlock Grid.Column="1" Margin="9,0,0,0" Text="Tìm kiếm..." FontSize="14"
+                            <TextBlock Grid.Column="1" Margin="9,0,0,0" Text="{DynamicResource S.SearchHint}" FontSize="14"
                                        IsHitTestVisible="False" VerticalAlignment="Center"
-                                       Foreground="{StaticResource DsMuted}">
+                                       Foreground="{DynamicResource DsMuted}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -586,9 +906,9 @@
                         </Grid>
                     </Border>
                     <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="40" Height="40" Margin="8,0,0,0"
-                            Background="{StaticResource DsPrimarySoft}"
-                            Command="{Binding ToggleCreateRoomCommand}" ToolTip="Tạo phòng mới">
-                        <Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource DsPrimary}"
+                            Background="{DynamicResource DsPrimarySoft}"
+                            Command="{Binding ToggleCreateRoomCommand}" ToolTip="{DynamicResource S.NewRoom}">
+                        <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource DsPrimary}"
                               StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="M12,5 L12,19 M5,12 L19,12"/>
                     </Button>
@@ -596,17 +916,17 @@
 
                 <!-- Khung tạo phòng (hiện khi bấm +) -->
                 <Border DockPanel.Dock="Top" Margin="14,0,14,10" Padding="12" CornerRadius="12"
-                        Background="#F8FAFC" BorderBrush="{StaticResource DsBorder}" BorderThickness="1"
+                        Background="{DynamicResource DsChatBg}" BorderBrush="{DynamicResource DsBorder}" BorderThickness="1"
                         Visibility="{Binding IsCreatingRoom, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
-                        <TextBlock Text="Tên phòng mới" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"
-                                   Foreground="{StaticResource DsText}"/>
+                        <TextBlock Text="{DynamicResource S.NewRoomName}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"
+                                   Foreground="{DynamicResource DsText}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Border Background="{StaticResource DsInput}" CornerRadius="10" Padding="12,0" Height="40">
+                            <Border Background="{DynamicResource DsInput}" CornerRadius="10" Padding="12,0" Height="40">
                                 <TextBox Style="{StaticResource BareTextBox}"
                                          Text="{Binding NewRoomName, UpdateSourceTrigger=PropertyChanged}">
                                     <TextBox.InputBindings>
@@ -616,9 +936,100 @@
                             </Border>
                             <Button Grid.Column="1" Style="{StaticResource SendButton}" Width="64" Height="40"
                                     Margin="8,0,0,0" Command="{Binding CreateRoomCommand}">
-                                <TextBlock Text="Tạo" Foreground="White" FontWeight="SemiBold"/>
+                                <TextBlock Text="{DynamicResource S.Create}" Foreground="White" FontWeight="SemiBold"/>
                             </Button>
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Bản 1.4: kết quả tìm NGƯỜI DÙNG khi gõ "@tên" (giống Telegram), bấm để nhắn riêng -->
+                <Border DockPanel.Dock="Top" Margin="14,0,14,8" Padding="8" CornerRadius="12"
+                        Background="{DynamicResource DsChatBg}" BorderBrush="{DynamicResource DsBorder}" BorderThickness="1"
+                        Visibility="{Binding HasUserResults, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource S.Users}" FontSize="12" FontWeight="SemiBold" Margin="4,0,0,6"
+                                   Foreground="{DynamicResource DsSub}"/>
+                        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding UserResults}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PlainButton}" Padding="0" Margin="0,0,0,2"
+                                                Command="{Binding DataContext.OpenUserResultCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid Margin="4,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Width="36" Height="36">
+                                                    <Border CornerRadius="18" Background="{Binding AvatarColor}">
+                                                        <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <Ellipse Visibility="{Binding Avatar.HasImage, Converter={StaticResource BoolToVis}}">
+                                                        <Ellipse.Fill>
+                                                            <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
+                                                        </Ellipse.Fill>
+                                                    </Ellipse>
+                                                    <Ellipse Width="10" Height="10" Fill="{DynamicResource DsOnline}" Stroke="White" StrokeThickness="2"
+                                                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                             Visibility="{Binding IsOnline, Converter={StaticResource BoolToVis}}"/>
+                                                </Grid>
+                                                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource DsText}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="12"
+                                                               Foreground="{DynamicResource DsSub}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <!-- Bản 1.3: kết quả tìm theo NỘI DUNG tin nhắn (hiện khi ô tìm kiếm có từ 2 ký tự) -->
+                <Border DockPanel.Dock="Top" Margin="14,0,14,8" Padding="8" CornerRadius="12"
+                        Background="{DynamicResource DsChatBg}" BorderBrush="{DynamicResource DsBorder}" BorderThickness="1"
+                        Visibility="{Binding HasSearchResults, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource S.MsgHits}" FontSize="12" FontWeight="SemiBold" Margin="4,0,0,6"
+                                   Foreground="{DynamicResource DsSub}"/>
+                        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding SearchResults}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource PlainButton}" Padding="0" Margin="0,0,0,2"
+                                                Command="{Binding DataContext.OpenSearchResultCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid Margin="4,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="30" Height="30" CornerRadius="15" Background="{Binding AvatarColor}"
+                                                        VerticalAlignment="Top">
+                                                    <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="11" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" FontSize="11"
+                                                                   Foreground="{DynamicResource DsMuted}"/>
+                                                        <TextBlock Text="{Binding Where}" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource DsPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                    <emoji:TextBlock Text="{Binding Preview}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                                     Foreground="{DynamicResource DsText}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </StackPanel>
                 </Border>
 
@@ -632,13 +1043,16 @@
         </Border>
 
         <!-- ===================== CỘT 3: KHUNG CHAT ===================== -->
-        <DockPanel Grid.Column="2" Background="White">
+        <DockPanel Grid.Column="2" Background="{DynamicResource DsSurface}">
 
             <!-- Header: cao 70, avatar 42 + chấm online -->
             <Border DockPanel.Dock="Top" Height="70" Padding="22,0"
-                    BorderBrush="{StaticResource DsBorder}" BorderThickness="0,0,0,1">
+                    BorderBrush="{DynamicResource DsBorder}" BorderThickness="0,0,0,1">
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Bản 1.3: bấm ảnh đại diện ở header -> xem phóng to -->
+                        <Button Style="{StaticResource PlainButton}" Command="{Binding ShowAvatarCommand}"
+                                CommandParameter="{Binding SelectedRoom.Name}" ToolTip="{DynamicResource S.ViewAvatar}">
                         <Grid Width="42" Height="42">
                             <Border CornerRadius="21" Background="{Binding SelectedRoom.AvatarColor, FallbackValue=#9CA3AF}">
                                 <TextBlock Text="{Binding SelectedRoom.Initials}" Foreground="White" FontSize="15"
@@ -649,30 +1063,236 @@
                             <ImageBrush ImageSource="{Binding SelectedRoom.Avatar.Image}" Stretch="UniformToFill"/>
                         </Ellipse.Fill>
                     </Ellipse>
-                            <Ellipse Width="11" Height="11" Fill="{StaticResource DsOnline}" Stroke="White" StrokeThickness="2"
+                            <!-- TLUBot: ảnh robot -->
+                            <Ellipse Visibility="{Binding SelectedRoom.IsBot, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                <Ellipse.Fill>
+                                    <ImageBrush ImageSource="/Assets/tlubot.png" Stretch="UniformToFill"/>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Ellipse Width="11" Height="11" Fill="{DynamicResource DsOnline}" Stroke="White" StrokeThickness="2"
                                      HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                      Visibility="{Binding SelectedRoom.IsOnline, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
                         </Grid>
+                        </Button>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding SelectedRoom.Name, FallbackValue='Chọn một cuộc trò chuyện'}"
-                                       FontSize="16" FontWeight="Bold" Foreground="{StaticResource DsText}"/>
-                            <TextBlock Text="{Binding SelectedRoom.HeaderSubtitle}" FontSize="12" FontWeight="Medium"
-                                       Foreground="{StaticResource DsOnline}"/>
+                            <TextBlock Text="{Binding SelectedRoom.DisplayName, FallbackValue='Chọn một cuộc trò chuyện'}"
+                                       FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsText}"/>
+                            <!-- Online: chữ xanh lá. Offline: "Hoạt động x phút trước" màu xám -->
+                            <TextBlock Text="{Binding SelectedRoom.HeaderSubtitle}" FontSize="12" FontWeight="Medium">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource DsSub}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedRoom.IsOnline}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DsOnline}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SelectedRoom.IsPrivate}" Value="False">
+                                                <Setter Property="Foreground" Value="{DynamicResource DsOnline}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                     </StackPanel>
-                    <Button Content="Rời phòng" Style="{StaticResource TextButton}" HorizontalAlignment="Right"
-                            Foreground="{StaticResource DsAccent}" Command="{Binding LeaveRoomCommand}"
-                            Visibility="{Binding SelectedRoom.CanLeave, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- Bản 1.4: kính lúp = tìm tin trong cuộc trò chuyện (Ctrl+F) -->
+                    <Button Style="{StaticResource RoundIconButton}" Width="34" Height="34" Margin="0,0,18,0"
+                            Command="{Binding OpenChatSearchCommand}" ToolTip="{DynamicResource S.SearchInChat}">
+                        <Path Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource DsSub}"
+                              Data="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                Visibility="{Binding SelectedRoom.CanLeave, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                        <!-- Bản 1.3: xem thành viên phòng (quản trị được xóa thành viên) -->
+                        <!-- Bản 1.4: đổi ảnh nhóm (ảnh đại diện của phòng) -->
+                        <Button Content="{DynamicResource S.RoomAvatarBtn}" Style="{StaticResource TextButton}" ToolTip="{DynamicResource S.RoomAvatarTip}"
+                                Margin="0,0,20,0" Command="{Binding ChangeRoomAvatarCommand}"/>
+                        <Button x:Name="MembersButton" Content="{DynamicResource S.MembersBtn}" Style="{StaticResource TextButton}"
+                                Margin="0,0,20,0" Command="{Binding OpenMembersCommand}"/>
+                        <Button Content="{DynamicResource S.Leave}" Style="{StaticResource TextButton}"
+                                Foreground="{DynamicResource DsAccent}" Command="{Binding LeaveRoomCommand}"/>
+                    </StackPanel>
+                    </StackPanel>
+
+                    <!-- Bản 1.3: bảng thành viên phòng -->
+                    <Popup IsOpen="{Binding IsMembersOpen, Mode=TwoWay}" StaysOpen="False"
+                           PlacementTarget="{Binding ElementName=MembersButton}" Placement="Bottom"
+                           HorizontalOffset="-200" VerticalOffset="8" AllowsTransparency="True">
+                        <Border Background="{DynamicResource DsSurface}" CornerRadius="14" Padding="14" Margin="8" Width="320"
+                                BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.18"/>
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{Binding SelectedRoom.Name, StringFormat='Thành viên phòng {0}'}"
+                                           FontSize="15" FontWeight="Bold" Foreground="{DynamicResource DsText}"/>
+                                <TextBlock FontSize="12" Margin="0,2,0,10" Foreground="{DynamicResource DsSub}" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="Chỉ quản trị viên mới xóa được thành viên."/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRoomAdmin}" Value="True">
+                                                    <Setter Property="Text" Value="Bạn là quản trị viên: bấm “Xóa” để mời thành viên ra khỏi phòng."/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding RoomMembers}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid Width="34" Height="34">
+                                                        <Border CornerRadius="17" Background="{Binding AvatarColor}">
+                                                            <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <Ellipse Visibility="{Binding Avatar.HasImage, Converter={StaticResource BoolToVis}}">
+                                                            <Ellipse.Fill>
+                                                                <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
+                                                            </Ellipse.Fill>
+                                                        </Ellipse>
+                                                        <Ellipse Width="10" Height="10" Fill="{DynamicResource DsOnline}" Stroke="White" StrokeThickness="2"
+                                                                 HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                 Visibility="{Binding IsOnline, Converter={StaticResource BoolToVis}}"/>
+                                                    </Grid>
+                                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Username}" FontSize="14" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource DsText}"/>
+                                                        <TextBlock x:Name="Role" Text="{Binding RoleText}" FontSize="11"
+                                                                   Foreground="{DynamicResource DsSub}"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="{DynamicResource S.Remove}" Style="{StaticResource TextButton}" FontSize="13"
+                                                            Foreground="{DynamicResource DsAccent}" VerticalAlignment="Center"
+                                                            Command="{Binding DataContext.KickMemberCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Visibility="{Binding CanKick, Converter={StaticResource BoolToVis}}"/>
+                                                </Grid>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                                        <Setter TargetName="Role" Property="Foreground" Value="{DynamicResource DsAccent}"/>
+                                                        <Setter TargetName="Role" Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                 </Grid>
+            </Border>
+
+            <!-- Bản 1.4: ô TÌM TIN TRONG CUỘC TRÒ CHUYỆN (giống Zalo): Enter = tin cũ hơn, Shift+Enter = tin mới hơn, Esc = đóng -->
+            <Border DockPanel.Dock="Top" Padding="22,8,16,8" Background="{DynamicResource DsSurface}"
+                    BorderBrush="{DynamicResource DsBorder}" BorderThickness="0,0,0,1"
+                    Visibility="{Binding IsChatSearchOpen, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding CloseChatSearchCommand}"
+                            ToolTip="{DynamicResource S.Close}" Margin="4,0,0,0">
+                        <TextBlock Text="✕" FontSize="12" Foreground="{DynamicResource DsSub}"/>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding ChatSearchNextCommand}"
+                            ToolTip="{DynamicResource S.Next}">
+                        <TextBlock Text="▼" FontSize="11" Foreground="{DynamicResource DsSub}"/>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding ChatSearchPrevCommand}"
+                            ToolTip="{DynamicResource S.Prev}">
+                        <TextBlock Text="▲" FontSize="11" Foreground="{DynamicResource DsSub}"/>
+                    </Button>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ChatSearchStatus}" FontSize="12" Margin="10,0,8,0"
+                               VerticalAlignment="Center" Foreground="{DynamicResource DsSub}"/>
+                    <Border Height="36" CornerRadius="10" Background="{DynamicResource DsInput}" Padding="10,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Path Width="15" Height="15" Stretch="Uniform" Fill="{DynamicResource DsSub}" VerticalAlignment="Center"
+                                  Data="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/>
+                            <TextBox x:Name="ChatSearchBox" Grid.Column="1" Margin="9,0,0,0" Style="{StaticResource BareTextBox}"
+                                     Text="{Binding ChatSearchText, UpdateSourceTrigger=PropertyChanged}">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Enter" Command="{Binding ChatSearchPrevCommand}"/>
+                                    <KeyBinding Key="Enter" Modifiers="Shift" Command="{Binding ChatSearchNextCommand}"/>
+                                    <KeyBinding Key="Escape" Command="{Binding CloseChatSearchCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <TextBlock Grid.Column="1" Margin="9,0,0,0" Text="{DynamicResource S.SearchInChatHint}" FontSize="14"
+                                       IsHitTestVisible="False" VerticalAlignment="Center" Foreground="{DynamicResource DsMuted}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ChatSearchText}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </Border>
+
+            <!-- Bản 1.4: thanh TIN ĐÃ GHIM dưới header (giống Zalo): bấm để cuộn tới tin, ✕ để bỏ ghim -->
+            <Border DockPanel.Dock="Top" Padding="22,8,16,8" Background="{DynamicResource DsSurface}"
+                    BorderBrush="{DynamicResource DsBorder}" BorderThickness="0,0,0,1"
+                    Visibility="{Binding SelectedRoom.HasPin, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding UnpinCommand}"
+                            ToolTip="{DynamicResource S.Unpin}" VerticalAlignment="Center">
+                        <TextBlock Text="✕" FontSize="12" Foreground="{DynamicResource DsSub}"/>
+                    </Button>
+                    <Button Style="{StaticResource PlainButton}" Command="{Binding GoToPinnedCommand}"
+                            HorizontalAlignment="Left" ToolTip="{DynamicResource S.PinTip}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="3" CornerRadius="2" Background="{DynamicResource DsAccent}" Margin="0,0,10,0"/>
+                            <StackPanel>
+                                <emoji:TextBlock Text="{DynamicResource S.Pinned}" FontSize="12" FontWeight="SemiBold"
+                                                 Foreground="{DynamicResource DsPrimary}"/>
+                                <emoji:TextBlock Text="{Binding SelectedRoom.PinnedText}" FontSize="13" MaxWidth="640"
+                                                 TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DsText}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
             </Border>
 
             <!-- Thanh nhập (giống bản mẫu): khung bo góc, dòng trên là ô nhập,
                  dòng dưới là [📎 file] [🖼 ảnh] [😊 emoji] ........ [nút gửi] -->
             <Border DockPanel.Dock="Bottom" Padding="18,12,18,16">
-                <Border Background="White" BorderBrush="{StaticResource DsBorder}" BorderThickness="1"
+                <Border Background="{DynamicResource DsSurface}" BorderBrush="{DynamicResource DsBorder}" BorderThickness="1"
                         CornerRadius="14" Padding="14,8,8,8"
                         IsEnabled="{Binding SelectedRoom.IsJoined, FallbackValue=False}">
                     <StackPanel>
+                        <!-- Bản 1.3: thanh "Đang trả lời ..." (bấm ✕ để hủy) -->
+                        <Border Margin="0,2,6,6" Padding="10,6" CornerRadius="10" Background="{DynamicResource DsInput}"
+                                BorderBrush="{DynamicResource DsPrimary}" BorderThickness="3,0,0,0"
+                                Visibility="{Binding IsReplying, Converter={StaticResource BoolToVis}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding CancelReplyCommand}"
+                                        ToolTip="{DynamicResource S.CancelReply}" VerticalAlignment="Center">
+                                    <TextBlock Text="✕" FontSize="12"/>
+                                </Button>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ReplyingTo.From, StringFormat='↩ Đang trả lời {0}'}" FontSize="12"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource DsPrimary}"/>
+                                    <emoji:TextBlock Text="{Binding ReplyingTo.Content}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                     Foreground="{DynamicResource DsSub}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
                         <!-- Ô nhập tin -->
                         <Grid Height="34">
                             <TextBox x:Name="MessageBox" Style="{StaticResource BareTextBox}"
@@ -681,8 +1301,31 @@
                                     <KeyBinding Key="Enter" Command="{Binding SendMessageCommand}"/>
                                 </TextBox.InputBindings>
                             </TextBox>
-                            <TextBlock Text="Nhập tin nhắn..." FontSize="14" IsHitTestVisible="False"
-                                       VerticalAlignment="Center" Foreground="{StaticResource DsMuted}">
+                            <!-- Bản 1.3: gợi ý tên khi gõ "@" trong phòng -->
+                            <Popup IsOpen="{Binding IsMentionOpen, Mode=TwoWay}" StaysOpen="False"
+                                   PlacementTarget="{Binding ElementName=MessageBox}" Placement="Top"
+                                   VerticalOffset="-8" AllowsTransparency="True">
+                                <Border Background="{DynamicResource DsSurface}" CornerRadius="12" Padding="6" Margin="8" MinWidth="200"
+                                        BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.15"/>
+                                    </Border.Effect>
+                                    <ItemsControl ItemsSource="{Binding MentionSuggestions}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource PlainButton}"
+                                                        Command="{Binding DataContext.PickMentionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <TextBlock Text="{Binding StringFormat='@{0}'}" FontSize="14" Margin="10,6"
+                                                               Foreground="{DynamicResource DsText}"/>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </Popup>
+                            <TextBlock Text="{DynamicResource S.ComposeHint}" FontSize="14" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource DsMuted}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -700,20 +1343,20 @@
                         <Grid Margin="-6,4,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource IconButton}" Width="34" Height="34"
-                                        Command="{Binding AttachFileCommand}" ToolTip="Gửi file">
-                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource DsSub}"
+                                        Command="{Binding AttachFileCommand}" ToolTip="{DynamicResource S.SendFile}">
+                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource DsSub}"
                                           StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                           Data="M21.44,11.05 L12.25,20.24 A6,6 0 0 1 3.76,11.75 L12.95,2.56 A4,4 0 0 1 18.61,8.22 L9.41,17.41 A2,2 0 0 1 6.58,14.58 L15.07,6.1"/>
                                 </Button>
                                 <Button Style="{StaticResource IconButton}" Width="34" Height="34"
-                                        Command="{Binding AttachImageCommand}" ToolTip="Gửi ảnh">
-                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource DsSub}"
+                                        Command="{Binding AttachImageCommand}" ToolTip="{DynamicResource S.SendImage}">
+                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource DsSub}"
                                           StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                           Data="M5,3 L19,3 A2,2 0 0 1 21,5 L21,19 A2,2 0 0 1 19,21 L5,21 A2,2 0 0 1 3,19 L3,5 A2,2 0 0 1 5,3 Z M21,15 L16,10 L5,21 M8.5,7 A1.5,1.5 0 1 1 8.49,7 Z"/>
                                 </Button>
                                 <Button x:Name="EmojiButton" Style="{StaticResource IconButton}" Width="34" Height="34"
-                                        Command="{Binding OpenEmojiCommand}" ToolTip="Chèn emoji">
-                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource DsSub}"
+                                        Command="{Binding OpenEmojiCommand}" ToolTip="{DynamicResource S.Emoji}">
+                                    <Path Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource DsSub}"
                                           StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                           Data="M12,2 A10,10 0 1 1 11.99,2 Z M8,14 Q12,18 16,14 M9,9 L9.01,9 M15,9 L15.01,9"/>
                                 </Button>
@@ -721,15 +1364,15 @@
 
                             <!-- Nút gửi: vuông bo góc, nền xanh TLU -->
                             <Button HorizontalAlignment="Right" Width="38" Height="34" Cursor="Hand"
-                                    Command="{Binding SendMessageCommand}" ToolTip="Gửi">
+                                    Command="{Binding SendMessageCommand}" ToolTip="{DynamicResource S.Send}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
-                                        <Border x:Name="Bd" Background="{StaticResource DsPrimary}" CornerRadius="9">
+                                        <Border x:Name="Bd" Background="{DynamicResource DsPrimary}" CornerRadius="9">
                                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource DsPrimaryDark}"/>
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DsPrimaryDark}"/>
                                             </Trigger>
                                             <Trigger Property="IsEnabled" Value="False">
                                                 <Setter TargetName="Bd" Property="Opacity" Value="0.4"/>
@@ -747,8 +1390,8 @@
                         <Popup IsOpen="{Binding IsEmojiOpen, Mode=TwoWay}" StaysOpen="False"
                                PlacementTarget="{Binding ElementName=EmojiButton}" Placement="Top"
                                VerticalOffset="-6" AllowsTransparency="True">
-                            <Border Background="White" CornerRadius="16" Padding="10" Margin="8"
-                                    BorderBrush="{StaticResource DsBorder}" BorderThickness="1">
+                            <Border Background="{DynamicResource DsSurface}" CornerRadius="16" Padding="10" Margin="8"
+                                    BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.15"/>
                                 </Border.Effect>
@@ -785,9 +1428,159 @@
 
             <!-- Khung tin nhắn: nền xám rất nhạt -->
             <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto"
-                          Background="{StaticResource DsChatBg}" Padding="24,16">
-                <ItemsControl ItemsSource="{Binding CurrentMessages}" ItemTemplate="{StaticResource MessageTemplate}"/>
+                          Background="{DynamicResource DsChatBg}" Padding="24,16">
+                <ItemsControl x:Name="MessagesList" ItemsSource="{Binding CurrentMessages}" ItemTemplate="{StaticResource MessageTemplate}"/>
             </ScrollViewer>
         </DockPanel>
+
+        <!-- ===================== BẢN 1.3: CÁC LỚP PHỦ (nằm đè lên cả 3 cột) ===================== -->
+
+        <!-- 1) Thông báo tin mới: khung nhỏ góc dưới phải, tự ẩn sau 5 giây, bấm vào để mở cuộc trò chuyện -->
+        <Button Grid.ColumnSpan="3" Style="{StaticResource PlainButton}" Width="330"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,120"
+                Command="{Binding OpenToastCommand}"
+                Visibility="{Binding IsToastVisible, Converter={StaticResource BoolToVis}}">
+            <Border Background="{DynamicResource DsSurface}" CornerRadius="12" Padding="14,10"
+                    BorderBrush="{DynamicResource DsAccent}" BorderThickness="4,0,0,0">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.25"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="{Binding ToastTitle}" FontSize="13" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource DsText}"/>
+                    <emoji:TextBlock Text="{Binding ToastText}" FontSize="13" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource DsSub}"/>
+                </StackPanel>
+            </Border>
+        </Button>
+
+        <!-- 2) Chọn nơi chuyển tiếp tin nhắn -->
+        <Grid Grid.ColumnSpan="3" Background="#80000000"
+              Visibility="{Binding IsForwarding, Converter={StaticResource BoolToVis}}">
+            <!-- Bấm ra ngoài khung -> hủy -->
+            <Button Style="{StaticResource PlainButton}" Command="{Binding CancelForwardCommand}"/>
+            <Border Width="380" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource DsSurface}" CornerRadius="16" Padding="18">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{DynamicResource S.ForwardTitle}" FontSize="17" FontWeight="Bold"
+                               Foreground="{DynamicResource DsText}"/>
+                    <Border DockPanel.Dock="Top" Margin="0,10,0,10" Padding="10,8" CornerRadius="10"
+                            Background="{DynamicResource DsInput}">
+                        <emoji:TextBlock Text="{Binding ForwardingMessage.Content}" FontSize="13" TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource DsSub}"/>
+                    </Border>
+                    <Button DockPanel.Dock="Bottom" Content="{DynamicResource S.Cancel}" Style="{StaticResource TextButton}" Margin="0,12,0,0"
+                            HorizontalAlignment="Right" Command="{Binding CancelForwardCommand}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ForwardTargets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource PlainButton}" Margin="0,2"
+                                            Command="{Binding DataContext.ForwardToCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}">
+                                        <Grid Margin="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Width="36" Height="36">
+                                                <Border CornerRadius="18" Background="{Binding AvatarColor}">
+                                                    <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="13" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <Ellipse Visibility="{Binding Avatar.HasImage, Converter={StaticResource BoolToVis}}">
+                                                    <Ellipse.Fill>
+                                                        <ImageBrush ImageSource="{Binding Avatar.Image}" Stretch="UniformToFill"/>
+                                                    </Ellipse.Fill>
+                                                </Ellipse>
+                                            </Grid>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                                       Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource DsText}"/>
+                                            <TextBlock Grid.Column="2" Text="{DynamicResource S.SendArrow}" FontSize="13" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource DsPrimary}"/>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- 3) Xem ảnh đại diện phóng to: lăn chuột hoặc bấm +/− để phóng to, thu nhỏ; Esc hoặc bấm nền để đóng -->
+        <Grid Grid.ColumnSpan="3" Background="#D9000000" MouseWheel="AvatarZoom_MouseWheel"
+              Visibility="{Binding IsAvatarZoomOpen, Converter={StaticResource BoolToVis}}">
+            <Button Style="{StaticResource PlainButton}" Command="{Binding CloseAvatarZoomCommand}"/>
+
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <ScaleTransform ScaleX="{Binding ZoomScale}" ScaleY="{Binding ZoomScale}"/>
+                </Grid.RenderTransform>
+                <!-- Chưa có ảnh: vòng tròn chữ cái lớn -->
+                <Border Width="320" Height="320" CornerRadius="160" Background="{Binding ZoomColor}">
+                    <TextBlock Text="{Binding ZoomInitials}" Foreground="White" FontSize="110" FontWeight="Bold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <!-- Có ảnh: hiện ảnh vuông bo góc -->
+                <Border Width="420" Height="420" CornerRadius="14"
+                        Visibility="{Binding ZoomAvatar.HasImage, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                    <Border.Background>
+                        <ImageBrush ImageSource="{Binding ZoomAvatar.Image}" Stretch="UniformToFill"/>
+                    </Border.Background>
+                </Border>
+            </Grid>
+
+            <!-- Tên + gợi ý (dưới) -->
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28" IsHitTestVisible="False">
+                <TextBlock Text="{Binding ZoomName}" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Text="{DynamicResource S.ZoomHint}" Foreground="#B3FFFFFF" FontSize="12"
+                           HorizontalAlignment="Center" Margin="0,4,0,0"/>
+            </StackPanel>
+
+            <!-- Nút −, +, ✕ (góc trên phải) -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,20,24,0">
+                <Button Style="{StaticResource NavButton}" Command="{Binding ZoomOutCommand}" ToolTip="{DynamicResource S.ZoomOut}">
+                    <TextBlock Text="−" Foreground="White" FontSize="24"/>
+                </Button>
+                <Button Style="{StaticResource NavButton}" Command="{Binding ZoomInCommand}" ToolTip="{DynamicResource S.ZoomIn}">
+                    <TextBlock Text="+" Foreground="White" FontSize="24"/>
+                </Button>
+                <Button Style="{StaticResource NavButton}" Command="{Binding CloseAvatarZoomCommand}" ToolTip="{DynamicResource S.Close}">
+                    <TextBlock Text="✕" Foreground="White" FontSize="20"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- 4) Bản 1.4: hộp HỖ TRỢ (Thông tin phiên bản / Liên hệ / Phím tắt). Bấm nền tối hoặc ✕ để đóng -->
+        <Grid Grid.ColumnSpan="3" Background="#80000000"
+              Visibility="{Binding IsSupportOpen, Converter={StaticResource BoolToVis}}">
+            <Button Style="{StaticResource PlainButton}" Command="{Binding CloseSupportCommand}"/>
+            <Border Width="460" Background="{DynamicResource DsSurface}" CornerRadius="16" Padding="24,20"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BorderBrush="{DynamicResource DsBorder}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="3" Opacity="0.25"/>
+                </Border.Effect>
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource MiniButton}" Command="{Binding CloseSupportCommand}"
+                                ToolTip="{DynamicResource S.Close}">
+                            <TextBlock Text="✕" FontSize="13" Foreground="{DynamicResource DsSub}"/>
+                        </Button>
+                        <StackPanel Orientation="Horizontal">
+                            <Image Source="/Assets/tlu-logo.png" Height="34" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock Text="{Binding SupportTitle}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource DsText}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding SupportBody}" TextWrapping="Wrap" FontSize="14" LineHeight="22"
+                               Margin="0,16,0,4" Foreground="{DynamicResource DsText}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+        <ComboBox Grid.Column="2" HorizontalAlignment="Left" Margin="1465,268,0,0" VerticalAlignment="Top" Width="120"/>
     </Grid>
 </Window>

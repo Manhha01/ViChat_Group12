@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -57,8 +57,9 @@ public static class AvatarStore
         }
     }
 
-    // Cắt ảnh thành hình vuông ở giữa, thu nhỏ còn 128x128, lưu PNG (vài chục KB)
-    public static byte[] MakeAvatarPng(string path, int size = 128)
+    // Cắt ảnh thành hình vuông ở giữa, thu về 512x512, lưu JPEG (khoảng 30-80 KB).
+    // Bản 1.3: tăng từ 128 lên 512 để khi bấm xem ảnh phóng to vẫn nét.
+    public static byte[] MakeAvatarJpeg(string path, int size = 512)
     {
         var src = new BitmapImage();
         src.BeginInit();
@@ -69,13 +70,20 @@ public static class AvatarStore
         int side = Math.Min(src.PixelWidth, src.PixelHeight);
         var crop = new CroppedBitmap(src,
             new Int32Rect((src.PixelWidth - side) / 2, (src.PixelHeight - side) / 2, side, side));
+        size = Math.Min(size, side);   // ảnh nhỏ thì không phóng to thêm
 
-        // TransformedBitmap tính theo pixel của ảnh gốc
-        double scale = (double)size / side;
-        var scaled = new TransformedBitmap(crop, new ScaleTransform(scale, scale));
+        // Vẽ lên nền trắng (ảnh PNG trong suốt khi lưu JPEG sẽ không bị nền đen)
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, size, size));
+            dc.DrawImage(crop, new Rect(0, 0, size, size));
+        }
+        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
 
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(scaled));
+        var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var ms = new MemoryStream();
         encoder.Save(ms);
         return ms.ToArray();

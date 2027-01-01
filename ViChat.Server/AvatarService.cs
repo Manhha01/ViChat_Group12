@@ -1,4 +1,4 @@
-using ViChat.Shared;
+﻿using ViChat.Shared;
 
 namespace ViChat.Server;
 
@@ -43,6 +43,56 @@ public static class AvatarService
         }
         return list;
     }
+
+    // ===================== BẢN 1.4: ẢNH NHÓM (ảnh đại diện của phòng) =====================
+    // Tên phòng có dấu tiếng Việt, dấu cách... nên không dùng thẳng làm tên file:
+    // đổi tên phòng (chữ thường) sang dạng HEX, ví dụ "Nhóm 12" -> "6E68C3B36D203132.img"
+    private static readonly string RoomFolder = Path.Combine(AppContext.BaseDirectory, "RoomAvatars");
+
+    public static (bool ok, string message) SaveRoom(string room, string base64)
+    {
+        if (room.Length == 0) return (false, "Thiếu tên phòng");
+
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(base64); }
+        catch { return (false, "Dữ liệu ảnh không hợp lệ"); }
+
+        if (bytes.Length == 0 || bytes.Length > ProtocolLimits.MaxAvatarBytes)
+            return (false, "Ảnh nhóm phải nhỏ hơn 200 KB");
+        if (!IsPngOrJpeg(bytes))
+            return (false, "Chỉ nhận ảnh PNG hoặc JPEG");
+
+        lock (FileLock)
+        {
+            Directory.CreateDirectory(RoomFolder);
+            File.WriteAllBytes(Path.Combine(RoomFolder, RoomFileName(room)), bytes);
+        }
+        return (true, "");
+    }
+
+    // Danh sách (tên phòng viết thường, ảnh base64) của mọi phòng đã có ảnh nhóm
+    public static List<(string room, string base64)> GetAllRooms()
+    {
+        var list = new List<(string, string)>();
+        lock (FileLock)
+        {
+            if (!Directory.Exists(RoomFolder)) return list;
+            foreach (string path in Directory.GetFiles(RoomFolder, "*.img"))
+            {
+                try
+                {
+                    string room = System.Text.Encoding.UTF8.GetString(
+                        Convert.FromHexString(Path.GetFileNameWithoutExtension(path)));
+                    list.Add((room, Convert.ToBase64String(File.ReadAllBytes(path))));
+                }
+                catch { /* tên file lạ: bỏ qua */ }
+            }
+        }
+        return list;
+    }
+
+    private static string RoomFileName(string room) =>
+        Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(room.ToLowerInvariant())) + ".img";
 
     // Tên file lấy từ username nên phải chặn ký tự lạ (tránh ghi ra ngoài thư mục Avatars)
     private static bool IsSafeName(string name) =>

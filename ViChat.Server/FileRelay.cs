@@ -29,7 +29,7 @@ public class FileRelay
 
     private readonly string _uploadDir;
     private readonly Func<ClientSession, string> _getUsername;
-    private readonly Func<ClientSession, string, string, IReadOnlyCollection<ClientSession>> _resolveRecipients;
+    private readonly Func<ClientSession, string, string, IReadOnlyCollection<ClientSession>?> _resolveRecipients;
 
     // Mỗi kết nối một FileReceiver (các gói của một kết nối đến tuần tự).
     private readonly ConcurrentDictionary<Guid, FileReceiver> _receivers = new();
@@ -48,7 +48,7 @@ public class FileRelay
     public FileRelay(
         string uploadDir,
         Func<ClientSession, string> getUsername,
-        Func<ClientSession, string, string, IReadOnlyCollection<ClientSession>> resolveRecipients)
+        Func<ClientSession, string, string, IReadOnlyCollection<ClientSession>?> resolveRecipients)
     {
         _uploadDir = uploadDir;
         _getUsername = getUsername;
@@ -110,8 +110,10 @@ public class FileRelay
         }
 
         // Chốt người nhận trước khi tạo file, để không lưu file vô ích.
+        // null = gửi sai chỗ (phòng không tồn tại / mình không ở trong phòng / người nhận không online).
+        // Danh sách RỖNG thì vẫn hợp lệ: phòng chỉ có mình mình -> vẫn nhận file, lưu vào lịch sử cho người vào sau.
         var recipients = _resolveRecipients(sender, targetType, target);
-        if (recipients.Count == 0)
+        if (recipients == null)
         {
             string code = targetType == FileKinds.TargetRoom ? ErrorCodes.RoomNotFound : ErrorCodes.UserNotFound;
             await SafeSendAsync(sender, new FileResultInfo(fileId, Get(p, "name"), false,

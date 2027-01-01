@@ -7,6 +7,8 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Styles/Styles.xaml"/>
+                <!-- Bản 1.4: chữ giao diện (đổi sang Lang/Strings.en.xaml khi chọn English) -->
+                <ResourceDictionary Source="Lang/Strings.vi.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>
